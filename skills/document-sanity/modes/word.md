@@ -31,10 +31,14 @@ In order:
 Only the template's section properties (headers, footers, margins, theme)
 survive; its body is replaced. A template should be a shell.
 
-The starter's `templates/article.docx` has a header logo
-(`templates/logo.png`), "page X of N", a footer line and a diagonal DRAFT
-watermark (`templates/watermark.png`). Swap either PNG in place: the .docx
-points at them. A watermark's colour and transparency must be baked into the
+The starter's `templates/article.docx` is quiet on purpose (Georgia in ink,
+hairline rules, one highlighter rule under the title). Its header has a small
+wordmark and "page / pages", its footer one line, and a faint diagonal DRAFT
+picture sits behind the text. Both pictures are embedded in the .docx;
+`templates/logo.png` and `templates/watermark.png` are only their sources, so
+replacing those files changes nothing. To swap one, the user opens the .docx
+in Word, double-clicks the header and uses *Change Picture* (or deletes the
+watermark). A watermark's colour and transparency must be baked into the
 image. Don't build a VML text watermark (it hangs Word's watermark dialog).
 
 ## Styles: the round trip

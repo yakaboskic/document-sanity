@@ -1,30 +1,34 @@
 /* HTML override styles for document-sanity. Loaded after the built-in
  * inline <style> block, so rules here win on cascade tie. Tweak to
  * match your brand or journal style; the Word-side counterpart lives
- * at styles/article.yaml.
+ * at styles/article.yaml, and the two use the same palette (the one
+ * sanitism.dev uses: ink, a muted gray-blue, hairlines, one highlighter).
  */
 
 :root {
-  --brand-primary: #0F3D91;
-  --brand-secondary: #1E55B3;
-  --brand-muted: #64748b;
+  --brand-ink: #172033;
+  --brand-muted: #566175;
+  --brand-rule: #d6dde6;
+  --brand-source: #eef2f7;
+  --brand-marker: #ffe14d;
 }
 
 .paper-title,
-.content h1 {
-  color: var(--brand-primary);
-}
-
+.content h1,
 .content h2 {
-  color: var(--brand-secondary);
+  color: var(--brand-ink);
 }
 
 .content code,
 .content pre {
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  color: #882244;
+  color: var(--brand-ink);
+}
+
+.content :not(pre) > code {
+  background: var(--brand-source);
 }
 
 .abstract {
-  border-left: 3px solid var(--brand-primary);
+  border-left: 3px solid var(--brand-marker);
 }

@@ -1,36 +1,41 @@
+# Word styles for templates/article.docx, in the look of sanitism.dev: ink
+# text, hairline rules, a serif face, quiet tables. These are the values the
+# build sets run by run; the .docx's named styles (Title, Heading 1-3,
+# Caption, Code) carry the same ones. Colors are hex without '#', sizes are
+# half-points (21 = 10.5pt), spacing is twentieths of a point.
 colors:
-  primary: 0F3D91
-  secondary: C0504D
-  accent: 9BBB59
-  text: 1F2937
-  textLight: '666666'
-  textMuted: '999999'
+  primary: '172033'          # ink: the title
+  secondary: 2563A8          # ballpoint blue: links
+  accent: FFE14D             # highlighter: the rule under the title
+  text: '172033'
+  textLight: '566175'
+  textMuted: '566175'        # captions
   background: FFFFFF
-  backgroundAlt: F2F2F2
-  backgroundMuted: F5F5F5
-  border: D9D9D9
-  borderLight: E5E5E5
-  success: 28A745
-  warning: FFC107
-  warningBg: FFF3CD
-  error: DC3545
-  info: 17A2B8
-  heading1: 0F3D91
-  heading2: 1E55B3
-  heading3: '333333'
+  backgroundAlt: F5F7F6
+  backgroundMuted: EEF2F7
+  border: D6DDE6
+  borderLight: DFE6EF
+  success: 2F7D5B
+  warning: B88A00
+  warningBg: FFF7CC
+  error: B4423C
+  info: 2563A8
+  heading1: '172033'
+  heading2: '172033'
+  heading3: '566175'
 fonts:
-  heading: Calibri
-  body: Calibri
+  heading: Georgia
+  body: Georgia
   mono: Consolas
 fontSizes:
-  title: 52
-  h1: 36
-  h2: 28
-  h3: 24
-  body: 22
-  small: 20
+  title: 44
+  h1: 30
+  h2: 25
+  h3: 21
+  body: 21
+  small: 19
   caption: 18
-  label: 22
+  label: 21
 spacing:
   paragraph:
     after: 120
@@ -41,59 +46,59 @@ spacing:
       before: 360
       after: 120
     h2:
-      before: 240
+      before: 260
       after: 80
     h3:
       before: 200
-      after: 120
-  lineHeight: 276
+      after: 60
+  lineHeight: 288
   lineHeightTight: 240
 listStyles:
   bullet:
-    font: Calibri
-    size: 22
-    color: 1F2937
+    font: Georgia
+    size: 21
+    color: '172033'
   numbered:
-    font: Calibri
-    size: 22
-    color: 1F2937
+    font: Georgia
+    size: 21
+    color: '172033'
 tableStyles:
-  default:
-    headerBackground: 0F3D91
-    headerTextColor: FFFFFF
-    headerFont: Calibri
-    headerSize: 22
+  default:                     # a tinted header row and hairlines, no fill color
+    headerBackground: EEF2F7
+    headerTextColor: '172033'
+    headerFont: Georgia
+    headerSize: 19
     headerBold: true
-    bodyTextColor: 1F2937
-    bodyFont: Calibri
-    bodySize: 22
-    rowEven: FFFFFF
-    rowOdd: F2F2F2
-    border: D9D9D9
-    borderWidth: 4
-  subtle:
-    headerBackground: F2F2F2
-    headerTextColor: 1F2937
-    headerFont: Calibri
-    headerSize: 22
-    headerBold: true
-    bodyTextColor: 1F2937
-    bodyFont: Calibri
-    bodySize: 22
+    bodyTextColor: '172033'
+    bodyFont: Georgia
+    bodySize: 19
     rowEven: FFFFFF
     rowOdd: FFFFFF
-    border: E5E5E5
+    border: D6DDE6
+    borderWidth: 4
+  subtle:
+    headerBackground: FFFFFF
+    headerTextColor: '172033'
+    headerFont: Georgia
+    headerSize: 19
+    headerBold: true
+    bodyTextColor: '172033'
+    bodyFont: Georgia
+    bodySize: 19
+    rowEven: FFFFFF
+    rowOdd: FFFFFF
+    border: DFE6EF
     borderWidth: 4
 noteStyles:
   warning:
-    background: FFF3CD
-    borderColor: FFC107
+    background: FFF7CC
+    borderColor: FFE14D
   info:
-    background: E7F3FE
-    borderColor: 17A2B8
+    background: EEF2F7
+    borderColor: 2563A8
   success:
-    background: D4EDDA
-    borderColor: 28A745
+    background: E6F2EC
+    borderColor: 2F7D5B
   error:
-    background: F8D7DA
-    borderColor: DC3545
+    background: F8E7E5
+    borderColor: B4423C

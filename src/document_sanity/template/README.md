@@ -60,9 +60,9 @@ Both share `templates/article.docx`, `styles/article.yaml` and `styles/article.c
 ├── templates/
 │   ├── article.tex              # the manuscript's LaTeX template
 │   ├── proposal.tex             # the proposal's
-│   ├── article.docx             # Word template: header logo, page-of-N, watermark, named styles
-│   ├── logo.png                 # the logo in the docx header
-│   └── watermark.png            # the diagonal "DRAFT" watermark, baked into the image
+│   ├── article.docx             # Word template: header wordmark, page / pages, watermark, named styles
+│   ├── logo.png                 # the picture embedded in the docx header (kept here as its source)
+│   └── watermark.png            # the faint diagonal "DRAFT" embedded behind the text (its source)
 │
 ├── styles/
 │   ├── article.yaml             # Word styles, round-tripped through `make word`
@@ -168,12 +168,12 @@ Then `{{cohort_size}}`, `{{fig:study_design}}` and `{{tab:cohort}}` work like an
 
 ## Word output
 
-`templates/article.docx` carries a header logo (`templates/logo.png`), a page-of-N field with a brand-color rule, a "Built with document-sanity" footer, a diagonal "DRAFT" watermark behind the text, and six named styles (Title, Heading 1–3, Caption, Code).
+`templates/article.docx` is deliberately quiet, in the look of [sanitism.dev](https://sanitism.dev): Georgia in ink (`#172033`), headings told apart by size rather than color, hairline rules, tables with a tinted header row, inline code on a pale tint, and one stroke of highlighter under the title. The header carries a small wordmark and `page / pages` over a hairline, the footer a "Built with document-sanity" line, and a faint diagonal "DRAFT" sits behind the text. It has nine named styles the build uses: Normal, Title, Heading 1–3, Caption, Code, Header and Footer.
 
 The template's headers, footers, theme, fonts and page layout are kept; only the body is generated. `document-sanity word` then lays the file out: table rows stay together and header rows repeat, headings keep with the next paragraph, figures keep with their captions, and equations take the paragraph's font size.
 
-- **Swap the logo:** replace `templates/logo.png`. The docx references it, so the next build picks it up.
-- **Swap the watermark:** replace `templates/watermark.png`, with the color and transparency baked into the image. It is anchored as a floating picture behind the text; a hand-made VML watermark hangs Word's *Edit Watermark* dialog, so avoid one.
+- **Swap the logo:** the picture is embedded in the .docx. Open `templates/article.docx` in Word, double-click the header, right-click the wordmark and choose *Change Picture*. `templates/logo.png` is the source of the one that ships.
+- **Swap or drop the watermark:** it is a picture anchored behind the text in the header, with its color and transparency baked in (`templates/watermark.png` is its source). In the header, select it to change or delete it. Don't replace it with Word's own text watermark made by hand in XML: a hand-made VML watermark hangs Word's *Edit Watermark* dialog.
 - **Change the styles:** copy `out/<doc>/word/styles.yaml` to `styles/<name>.yaml`, edit colors, fonts, sizes and spacing, and set `metadata.word_styles: <name>`.
 
 ## Writing for every output at once

@@ -101,7 +101,7 @@ my-paper/
 ├── templates/
 │   ├── article.tex         # LaTeX template (the manuscript's look)
 │   ├── proposal.tex        # the proposal's: same packages, unnumbered sections
-│   └── article.docx        # Word template: header logo, page-of-N, watermark, styles
+│   └── article.docx        # Word template: header wordmark, page / pages, watermark, styles
 ├── styles/
 │   ├── article.yaml        # Word styles, round-tripped from the template
 │   └── article.css         # extra HTML styles
