@@ -47,6 +47,9 @@ class VariableProcessor:
         default_variations: Optional[dict] = None,
     ):
         self.variables: dict[str, Any] = {}
+        # name → format spec applied when a token gives none (a variable's
+        # `format:` in the manifest). `{{N:.1f}}` still wins over it.
+        self.default_formats: dict[str, str] = {}
         self.placeholder = placeholder
         self.undefined_vars: list[UndefinedVariable] = []
         self.used_vars: set[str] = set()
@@ -296,7 +299,7 @@ class VariableProcessor:
             # Then replace variables
             def replace_var(match: re.Match) -> str:
                 var_name = match.group(1)
-                format_spec = match.group(2)
+                format_spec = match.group(2) or self.default_formats.get(var_name)
                 self.used_vars.add(var_name)
 
                 value = self.get_value(var_name)

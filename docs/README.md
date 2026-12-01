@@ -12,6 +12,7 @@ deeper into the design decisions the tool makes on your behalf.
 | [References & labels](./references-and-labels.md) | Label prefix convention (`fig:`, `tab:`, `eq:`, `sec:`, `app:`, `alg:`) drives automatic numbering and "Figure 3" / "Table 2" hyperlink text in the HTML viewer. |
 | [Preview blocks](./preview-blocks.md) | `<!-- document-sanity:preview:begin hash=… -->` auto-generated markdown-renderable approximations of ```latex figures / tables / math, keyed by a hash of the source block. |
 | [Variables & provenance](./variables-and-provenance.md) | `{{VAR:fmt}}` token syntax, the `provenance:` block that powers the HTML viewer's side panel, scientific-notation rewriting inside math. |
+| [Imports](./imports.md) | `imports:` takes variables, figures and tables from another manifest (a `shared/` folder, another document, a presentation-sanity project), read the same way by both tools. An import resolves or the build stops. |
 | [HTML viewer](./html-viewer.md) | Layout (paper title + TOC + content + provenance panel), KaTeX setup with template-macro registration, figure expand-to-modal dialog, scroll-spy. |
 | [HTML multi-plot standard](./html-multi-plot-standard.md) | How interactive Plotly exports get normalized into a tabbed iframe layout with CDN fallback and parent-side postMessage resizing. |
 | [Bibliography](./bibliography.md) | Minimal BibTeX parser, first-appearance citation numbering, `<li>` rendering contract. |

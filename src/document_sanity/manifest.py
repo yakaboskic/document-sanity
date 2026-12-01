@@ -42,6 +42,16 @@ Table formats:
       data: ["data/raw_results.csv"]
       command: "python scripts/make_table.py"
       description: "Summary statistics table"
+
+Imports (see imports.py and docs/imports.md):
+  imports:
+    - from: ../../../shared        # a folder with manifest.yaml, or a YAML file
+      variables: [cohort_size]
+      figures: all
+      tables: {LOCAL_NAME: name_there}
+
+  Imported entries land in `variables` / `figures` / `tables` next to the
+  local ones, each with `origin` set to the manifest it came from.
 """
 
 import yaml
@@ -49,6 +59,8 @@ import logging
 from pathlib import Path
 from typing import Any, Optional
 from dataclasses import dataclass, field
+
+from .imports import ImportsError, normalize_provenance, normalize_variable, resolve_imports
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +87,11 @@ class Provenance:
             updated=d.get('updated'),
         )
 
+    @classmethod
+    def from_fields(cls, fields: dict) -> Optional['Provenance']:
+        """From `imports.normalize_provenance` output; None when nothing is set."""
+        return cls.from_dict(fields) if fields else None
+
 
 @dataclass
 class VariableEntry:
@@ -82,6 +99,12 @@ class VariableEntry:
     name: str
     value: Any                              # The actual value (or None for placeholder)
     provenance: Optional[Provenance] = None
+    # Format spec used when a token gives none: `{{N}}` prints like `{{N:,}}`
+    # for `format: ","`. A spec on the token still wins.
+    format: Optional[str] = None
+    # Set on an imported entry: the manifest it comes from, relative to this
+    # manifest's folder (e.g. `../../../shared/manifest.yaml`).
+    origin: Optional[str] = None
 
     @property
     def is_placeholder(self) -> bool:
@@ -125,6 +148,10 @@ class FigureEntry:
     caption_height: str = "2in"
     crop: bool = True
     provenance: Optional[Provenance] = None
+    # Imported figures only: where the entry comes from, and its files (they
+    # live outside this document's figures/, so the builders copy them in).
+    origin: Optional[str] = None
+    files: list[Path] = field(default_factory=list)
 
     @property
     def is_placeholder(self) -> bool:
@@ -241,6 +268,7 @@ class TableEntry:
     source: Optional[str] = None
     format: str = "latex"
     provenance: Optional[Provenance] = None
+    origin: Optional[str] = None            # imported tables only (source is absolute)
 
 
 def _csv_to_markdown_table(text: str, sep: str) -> str:
@@ -352,6 +380,7 @@ class Manifest:
         self.tables: dict[str, TableEntry] = {}
         self.external_data: list[ExternalDataEntry] = []
         self.default_variations: dict[str, Any] = {}
+        self.import_sources: list[Path] = []    # manifests that `imports:` read
 
         if manifest_path.exists():
             self._load()
@@ -367,6 +396,89 @@ class Manifest:
         self._parse_figures()
         self._parse_tables()
         self._parse_external_data()
+        self._resolve_imports()
+
+    def _resolve_imports(self) -> None:
+        """Add what `imports:` names to variables, figures and tables.
+
+        Raises ImportsError (a ValueError) when an import can't be honoured:
+        a build never goes ahead with a placeholder where an import was meant.
+        """
+        if not self.raw.get('imports'):
+            return
+        imported = resolve_imports(
+            self.path,
+            self.raw,
+            local={
+                'variables': set(self.variables),
+                'figures': set(self.figures),
+                'tables': set(self.tables),
+            },
+            importer_has_notice=bool(self.metadata.notice),
+        )
+        for name, v in imported.variables.items():
+            self.variables[name] = VariableEntry(
+                name=name, value=v.value, format=v.format,
+                provenance=Provenance.from_fields(v.provenance), origin=v.origin,
+            )
+        local_files = self._local_figure_names()
+        for name, f in imported.figures.items():
+            formats = {}
+            for target, prefs in TARGET_PREFERENCES.items():
+                best = f.best(prefs, target)
+                if best is not None:
+                    formats[target] = str(best)
+            for path in f.files:
+                clash = local_files.get(path.name)
+                if clash is not None and clash != path:
+                    raise ImportsError(
+                        f"{self.path}: imported figure `{name}` ({f.origin}) brings "
+                        f"{path.name}, and so does {clash}. Builds put every figure file "
+                        "in one folder, so one would replace the other: rename one."
+                    )
+                local_files[path.name] = path
+            spec = f.spec
+            self.figures[name] = FigureEntry(
+                id=name,
+                formats=formats,
+                width=spec.get('width', '\\textwidth'),
+                caption_height=spec.get('caption_height', '2in'),
+                crop=spec.get('crop', True),
+                provenance=Provenance.from_fields(f.provenance),
+                origin=f.origin,
+                files=f.files,
+            )
+        for name, t in imported.tables.items():
+            self.tables[name] = TableEntry(
+                id=name, source=str(t.source), format=t.format,
+                provenance=Provenance.from_fields(t.provenance), origin=t.origin,
+            )
+        self.import_sources = imported.sources
+
+    def _local_figure_names(self) -> dict[str, Path]:
+        """File name → path for everything under this document's figures/."""
+        figures_dir = self.path.parent / 'figures'
+        if not figures_dir.is_dir():
+            return {}
+        return {
+            p.name: p.resolve() for p in figures_dir.rglob('*')
+            if p.is_file() and 'assets' not in p.relative_to(figures_dir).parts[:-1]
+        }
+
+    def imported_figure_files(self) -> list[Path]:
+        """Files of imported figures, for the builders to copy next to the local ones."""
+        seen: dict[Path, None] = {}
+        for entry in self.figures.values():
+            for path in entry.files:
+                seen.setdefault(path, None)
+        return list(seen)
+
+    def imported_table_files(self) -> list[Path]:
+        return [Path(t.source) for t in self.tables.values() if t.origin and t.source]
+
+    def get_variable_formats(self) -> dict[str, str]:
+        """Variable name → its default format spec, for those that set one."""
+        return {name: e.format for name, e in self.variables.items() if e.format}
 
     def _parse_metadata(self) -> None:
         raw = self.raw.get('metadata', {})
@@ -436,14 +548,16 @@ class Manifest:
         raw = self.raw.get('variables', {})
         for name, val in raw.items():
             if isinstance(val, dict) and 'value' in val:
-                # Full form with provenance
-                prov = None
-                if 'provenance' in val:
-                    prov = Provenance.from_dict(val['provenance'])
+                # Full form: a value, an optional default `format`, and
+                # provenance either nested under `provenance:` or flat
+                # (description/source/data/command/updated), the way
+                # presentation-sanity writes it. One shape feeds both tools.
+                v = normalize_variable(val)
                 self.variables[name] = VariableEntry(
                     name=name,
-                    value=val['value'],
-                    provenance=prov,
+                    value=v['value'],
+                    provenance=Provenance.from_fields(v['provenance']),
+                    format=v['format'],
                 )
             else:
                 # Simple form: key: value
@@ -538,12 +652,21 @@ class Manifest:
         if self.sections:
             data['sections'] = self.sections
 
+        # Imports stay a pointer: imported entries are never written out as
+        # if they were defined here.
+        if getattr(self, 'raw', None) and self.raw.get('imports'):
+            data['imports'] = self.raw['imports']
+
         # Variables
-        if self.variables:
+        local_vars = {n: e for n, e in self.variables.items() if not e.origin}
+        if local_vars:
             vars_out: dict[str, Any] = {}
-            for name, entry in self.variables.items():
-                if entry.provenance:
+            for name, entry in local_vars.items():
+                if entry.provenance or entry.format:
                     v: dict[str, Any] = {'value': entry.value}
+                    if entry.format:
+                        v['format'] = entry.format
+                if entry.provenance:
                     prov: dict[str, Any] = {}
                     if entry.provenance.source:
                         prov['source'] = entry.provenance.source
@@ -556,15 +679,17 @@ class Manifest:
                     if entry.provenance.updated:
                         prov['updated'] = entry.provenance.updated
                     v['provenance'] = prov
+                if entry.provenance or entry.format:
                     vars_out[name] = v
                 else:
                     vars_out[name] = entry.value
             data['variables'] = vars_out
 
         # Figures
-        if self.figures:
+        local_figs = {i: e for i, e in self.figures.items() if not e.origin}
+        if local_figs:
             figs_out: dict[str, Any] = {}
-            for fig_id, entry in self.figures.items():
+            for fig_id, entry in local_figs.items():
                 spec: dict[str, Any] = {}
                 if entry.source:
                     spec['source'] = entry.source
@@ -589,9 +714,10 @@ class Manifest:
             data['figures'] = figs_out
 
         # Tables
-        if self.tables:
+        local_tbls = {i: e for i, e in self.tables.items() if not e.origin}
+        if local_tbls:
             tbls_out: dict[str, Any] = {}
-            for tbl_id, entry in self.tables.items():
+            for tbl_id, entry in local_tbls.items():
                 spec_t: dict[str, Any] = {}
                 if entry.source:
                     spec_t['source'] = entry.source

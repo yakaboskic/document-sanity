@@ -1014,7 +1014,14 @@ def main(argv: Optional[list[str]] = None) -> int:
     if handler is None:
         parser.print_help()
         return 1
-    return handler(args)
+    from .imports import ImportsError
+    try:
+        return handler(args)
+    except ImportsError as e:
+        # A manifest's `imports:` can't be honoured. No command goes ahead
+        # with a placeholder where an import was meant.
+        print(f"\n  Error: {e}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

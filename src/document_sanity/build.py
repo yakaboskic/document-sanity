@@ -224,8 +224,12 @@ class ManuscriptBuilder:
         print(f"\n  Loading variables...")
         values = self.manifest.get_variable_values()
         self.processor.variables.update(values)
+        self.processor.default_formats.update(self.manifest.get_variable_formats())
         self.processor.load_external_data(self.src_dir, self.manifest.external_data)
         print(f"    Loaded {len(values)} variables from manifest")
+        n_imported = sum(1 for v in self.manifest.variables.values() if v.origin)
+        if n_imported:
+            print(f"    {n_imported} imported (see `imports:` in the manifest)")
 
         n_prov = sum(1 for v in self.manifest.variables.values() if v.provenance)
         if n_prov > 0:
@@ -382,8 +386,9 @@ class ManuscriptBuilder:
         print(f"\n  Copying figures...")
         figures_src = self.src_dir / "figures"
         figures_dest = self.out_latex_dir / "figures"
+        imported = self.manifest.imported_figure_files()
 
-        if not figures_src.exists():
+        if not figures_src.exists() and not imported:
             print(f"    No figures directory found")
             return 0
 
@@ -398,22 +403,30 @@ class ManuscriptBuilder:
                     crop_by_stem[Path(p).stem] = entry.crop
 
         n_copied = n_cropped = 0
-        for ext in ['*.png', '*.jpg', '*.jpeg', '*.pdf', '*.eps', '*.svg']:
-            for fig in figures_src.rglob(ext):
-                # figures/<id>/assets/ holds draw.io source assets — inputs to
-                # the composed figure, not build artifacts.
-                if 'assets' in fig.relative_to(figures_src).parts[:-1]:
-                    continue
-                dest = figures_dest / fig.name
-                crop = crop_by_stem.get(fig.stem, True)
-                mode, info = copy_with_crop(fig, dest, crop=crop)
-                if mode == 'cropped':
-                    n_cropped += 1
-                    n_copied += 1
-                    if self.verbose and info:
-                        print(f"    [cropped] {fig.name}: {info}")
-                elif mode == 'copied':
-                    n_copied += 1
+        latex_exts = ('.png', '.jpg', '.jpeg', '.pdf', '.eps', '.svg')
+        sources: list[Path] = []
+        if figures_src.exists():
+            for ext in latex_exts:
+                for fig in figures_src.rglob(f'*{ext}'):
+                    # figures/<id>/assets/ holds draw.io source assets — inputs
+                    # to the composed figure, not build artifacts.
+                    if 'assets' in fig.relative_to(figures_src).parts[:-1]:
+                        continue
+                    sources.append(fig)
+        # Imported figures live in another manifest's folder; they join the
+        # same flat figures/ so \includegraphics{figures/<name>} finds them.
+        sources.extend(f for f in imported if f.suffix.lower() in latex_exts)
+        for fig in sources:
+            dest = figures_dest / fig.name
+            crop = crop_by_stem.get(fig.stem, True)
+            mode, info = copy_with_crop(fig, dest, crop=crop)
+            if mode == 'cropped':
+                n_cropped += 1
+                n_copied += 1
+                if self.verbose and info:
+                    print(f"    [cropped] {fig.name}: {info}")
+            elif mode == 'copied':
+                n_copied += 1
 
         msg = f"    Copied {n_copied} figures"
         if pillow_available():
@@ -428,17 +441,18 @@ class ManuscriptBuilder:
         print(f"\n  Copying tables...")
         tables_src = self.src_dir / "tables"
         tables_dest = self.out_latex_dir / "tables"
+        imported = [p for p in self.manifest.imported_table_files() if p.is_file()]
 
-        if not tables_src.exists():
+        if not tables_src.exists() and not imported:
             print(f"    No tables directory found")
             return 0
 
         tables_dest.mkdir(parents=True, exist_ok=True)
         count = 0
-        for f in tables_src.iterdir():
-            if f.is_file():
-                shutil.copy2(f, tables_dest / f.name)
-                count += 1
+        local = [f for f in tables_src.iterdir() if f.is_file()] if tables_src.exists() else []
+        for f in [*local, *imported]:
+            shutil.copy2(f, tables_dest / f.name)
+            count += 1
 
         print(f"    Copied {count} table files")
         return count

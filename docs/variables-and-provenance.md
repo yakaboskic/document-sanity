@@ -64,6 +64,22 @@ variables:
       updated: "2026-03-28"
 ```
 
+The provenance fields can also sit flat next to `value` (the way
+presentation-sanity writes them), and a variable can carry a default
+`format`: the spec a token uses when it gives none.
+
+```yaml
+variables:
+  cohort_size:
+    value: 12453
+    format: ","                  # {{cohort_size}} → 12,453; {{cohort_size:d}} → 12453
+    description: Participants after QC filtering.
+    source: data/results.csv
+```
+
+Both shapes mean the same thing, so one manifest can feed a document and a
+deck. See [Imports](./imports.md) for taking variables from another manifest.
+
 | Field | HTML role |
 |---|---|
 | `description` | Muted paragraph at the top of the provenance panel. |

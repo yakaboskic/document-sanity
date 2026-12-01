@@ -59,6 +59,28 @@ Write `{{tab:subgroup_summary}}` where it goes. It becomes a pipe table at
 build time, so PDF, HTML and Word render it the same. `format: latex` files
 are used from a ```latex block with `\input{tables/<file>.tex}` instead.
 
+## Imports: one number, several documents
+
+When a paper, its proposal or a talk quote the same number, figure or table,
+it is declared once and imported, never retyped:
+
+```yaml
+imports:
+  - from: ../../../shared            # a folder with manifest.yaml, or a YAML file
+    variables: [cohort_size]         # or `all`, or {LOCAL_NAME: name_there}
+    figures: [study_design]
+    tables: all
+```
+
+`from` is relative to this manifest and can be a shared folder, another
+document (`../proposal`) or a presentation-sanity project. Imported names are
+used like local ones (`{{cohort_size}}`, `{{fig:study_design}}`,
+`{{tab:cohort}}`). A variable's `format:` is the default spec for a bare
+token. An import that doesn't resolve stops the build with the reason; a name
+defined both here and there is an error, so move the definition, don't copy
+it. Before adding a variable, check whether a manifest this one imports from
+already has it. Full rules: `docs/imports.md` in the document-sanity repo.
+
 ## Rules
 
 - **Never invent provenance.** If the user gives a number without saying

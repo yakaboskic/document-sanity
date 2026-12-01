@@ -92,6 +92,7 @@ class WordBuilder:
         print(f"\n  Loading variables...")
         values = self.manifest.get_variable_values()
         self.processor.variables.update(values)
+        self.processor.default_formats.update(self.manifest.get_variable_formats())
         self.processor.load_external_data(self.src_dir, self.manifest.external_data)
         print(f"    Loaded {len(values)} variables from manifest")
 

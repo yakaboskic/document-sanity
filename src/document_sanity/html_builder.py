@@ -28,7 +28,7 @@ import shutil
 from pathlib import Path
 from typing import Optional
 
-from .manifest import Manifest, expand_table_tokens, resolve_figure
+from .manifest import Manifest, Provenance, expand_table_tokens, resolve_figure
 from .preview import parse_macros
 from .variable_processor import VariableProcessor
 from .md2html import md_to_html
@@ -60,26 +60,29 @@ def _normalize_plotly_html_figures(figures_dir: Path, verbose: bool = False) -> 
                 print(f'    [passthrough] {f.name}: single plot')
 
 
-def _compute_figures_copy_plan(src_dir: Path, html_dir: Path) -> list[tuple[Path, Path]]:
+def _compute_figures_copy_plan(
+    src_dir: Path, html_dir: Path, imported: tuple[Path, ...] | list[Path] = (),
+) -> list[tuple[Path, Path]]:
     """Pairs of (source_fig, dest_fig) to copy alongside the HTML output.
 
     Flattens subdirectories so `figures/suppfig1/suppfig1.pdf` ends up at
     `html/figures/suppfig1.pdf` — this matches how image paths in the rendered
     HTML reference figures (basename only, since they're resolved at build time
-    to a single artifact per target)."""
+    to a single artifact per target). `imported` are the files of figures the
+    manifest imports from elsewhere; they join the same folder."""
     src_figs = src_dir / 'figures'
-    if not src_figs.exists():
-        return []
     dest_figs = html_dir / 'figures'
     pairs = []
-    for f in src_figs.rglob('*'):
-        if not f.is_file():
-            continue
-        # figures/<id>/assets/ holds draw.io source assets — inputs to the
-        # composed figure, not build artifacts.
-        if 'assets' in f.relative_to(src_figs).parts[:-1]:
-            continue
-        pairs.append((f, dest_figs / f.name))
+    if src_figs.exists():
+        for f in src_figs.rglob('*'):
+            if not f.is_file():
+                continue
+            # figures/<id>/assets/ holds draw.io source assets — inputs to the
+            # composed figure, not build artifacts.
+            if 'assets' in f.relative_to(src_figs).parts[:-1]:
+                continue
+            pairs.append((f, dest_figs / f.name))
+    pairs.extend((f, dest_figs / f.name) for f in imported if f.is_file())
     return pairs
 
 
@@ -158,13 +161,16 @@ def _build_resolve_variable(processor: VariableProcessor, manifest: Manifest):
         elif name in var_entries:
             entry = var_entries[name]
             if entry.value is not None:
-                display = processor.format_value(entry.value, fmt)
+                # No spec on the token: the variable's own `format:`, if any.
+                display = processor.format_value(entry.value, fmt or entry.format)
                 is_defined = True
-            if entry.provenance:
-                p = entry.provenance
+            if entry.provenance or entry.origin:
+                p = entry.provenance or Provenance()
                 provenance = {
                     'source': p.source, 'data': p.data, 'command': p.command,
                     'description': p.description, 'updated': p.updated,
+                    # An imported variable: the manifest that defines it.
+                    'origin': entry.origin,
                 }
                 provenance = {k: v for k, v in provenance.items() if v}
         elif name in external_vars:
@@ -823,6 +829,11 @@ INDEX_TEMPLATE = """<!doctype html>
       if (data.updated) {
         parts.push(`<p class="prov-updated">updated ${escapeHtml(data.updated)}</p>`);
       }
+      // 4. An imported variable names the manifest that defines it; its
+      // paths above are relative to that manifest.
+      if (data.origin) {
+        parts.push(`<p class="prov-updated">imported from ${escapeHtml(data.origin)}</p>`);
+      }
 
       panelBody.innerHTML = parts.join("");
     }
@@ -1092,6 +1103,7 @@ def build_html(root_dir: Path, version: str, open_browser: bool = False,
     manifest = Manifest(manifest_path)
     processor = VariableProcessor(placeholder='XXXX', default_variations=manifest.default_variations)
     processor.variables.update(manifest.get_variable_values())
+    processor.default_formats.update(manifest.get_variable_formats())
     processor.load_external_data(src_dir, manifest.external_data)
     resolve = _build_resolve_variable(processor, manifest)
     bib_entries = load_bib(root_dir, version)
@@ -1234,7 +1246,8 @@ def build_html(root_dir: Path, version: str, open_browser: bool = False,
                 crop_by_stem[Path(p).stem] = entry.crop
 
     n_copied = n_cropped = 0
-    for src_fig, dest_fig in _compute_figures_copy_plan(src_dir, html_dir):
+    for src_fig, dest_fig in _compute_figures_copy_plan(
+            src_dir, html_dir, manifest.imported_figure_files()):
         crop = crop_by_stem.get(src_fig.stem, True)
         mode, info = copy_with_crop(src_fig, dest_fig, crop=crop)
         if mode == 'cropped':

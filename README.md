@@ -179,6 +179,7 @@ We analyzed {{NUM_SAMPLES:,}} samples ($p = {{PVAL:.2e}}$), summarized in Table 
 - **Numbers** come from `{{NAME}}` or `{{NAME:fmt}}` with Python-style specs (`:,`, `:.2f`, `:.2e`, `:.1%`). An undefined name renders as `XXXX` and is reported, never silently blank.
 - **Figures** live in `figures/<id>/` in as many formats as you have; each target picks its best (PDF prefers vector, HTML prefers interactive HTML or SVG, Word prefers raster). See [docs/figures.md](docs/figures.md).
 - **Tables** come from CSV, TSV, Markdown or LaTeX files via `{{tab:<id>}}`, or as plain pipe tables inline.
+- **Imports** take variables, figures and tables from another manifest: a `shared/` folder, another document, or a [presentation-sanity](https://github.com/yakaboskic/presentation-sanity) project, so a paper and its talk quote one number ([docs](docs/imports.md)).
 - **Citations and references** are LaTeX-shaped everywhere: `\cite{key}` against `references.bib`, and `\ref{fig:…}` / `tab:` / `eq:` labels numbered in every output ([docs](docs/references-and-labels.md)).
 - **LaTeX where it counts.** Anything Markdown can't say goes in a ```` ```latex ```` block. `document-sanity preview` writes a readable stand-in next to each one so GitHub, VS Code and Obsidian show something real ([docs](docs/preview-blocks.md)).
 
@@ -290,6 +291,7 @@ The conventions, in detail, under [`docs/`](./docs):
 - [References & labels](./docs/references-and-labels.md): `fig:` / `tab:` / `eq:` prefixes drive numbering.
 - [Preview blocks](./docs/preview-blocks.md): readable stand-ins for ```` ```latex ```` blocks on GitHub.
 - [Variables & provenance](./docs/variables-and-provenance.md): `{{VAR:fmt}}` and the provenance panel.
+- [Imports](./docs/imports.md): variables, figures and tables from another manifest.
 - [HTML viewer](./docs/html-viewer.md) and the [multi-plot standard](./docs/html-multi-plot-standard.md).
 - [Bibliography](./docs/bibliography.md) and [Word](./docs/word.md).
 
