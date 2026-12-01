@@ -131,6 +131,26 @@ during LaTeX build (with the right target-preferred artifact) and to
 `<img>` / `<iframe>` during HTML build. The raw form passes through
 directly.
 
+## Figures from another manifest
+
+A figure doesn't have to live in this document. `imports:` in the manifest
+takes one from a shared folder, another document or a presentation-sanity
+project, and it is used the same way, `{{fig:<id>}}`:
+
+```yaml
+imports:
+  - from: ../../../shared
+    figures: [study_design]
+```
+
+The files are found next to the manifest that declares the figure
+(`figures/<id>/<id>.<ext>`, or `public/figures/<id>.<ext>` for one a
+presentation exported), the same target preference picks one per output, and
+the build copies them into `out/<doc>/…/figures/` beside the local ones.
+`width`, `crop` and `caption_height` come from the declaring manifest. An
+imported file can't share a file name with one under this document's
+`figures/`, since both land in one folder. Details: [Imports](./imports.md).
+
 ## Related code
 
 | File | Responsibility |

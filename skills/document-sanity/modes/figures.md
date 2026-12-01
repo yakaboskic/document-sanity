@@ -1,5 +1,20 @@
 # figures: one folder per figure, the right file per target
 
+## A figure another document or talk already has
+
+Don't copy the files. Import it in the manifest and use `{{fig:<id>}}` as
+usual; the build copies the files in and each output picks its format:
+
+```yaml
+imports:
+  - from: ../../../shared          # or ../proposal, or a presentation project
+    figures: [study_design]
+```
+
+A paper needs a raster or a PDF: an imported figure that only has an `.svg`
+is a placeholder in Word and stops pdflatex, so add a `.png` next to it where
+it is declared. See `variables` mode for the rest of `imports:`.
+
 ## Layout
 
 ```

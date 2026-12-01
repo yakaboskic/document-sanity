@@ -152,6 +152,20 @@ tables:
 - **`word_styles` / `html_styles`** take a bare name (`styles/<name>.{yaml,json,css}`) or a path. `make word` also writes `out/<doc>/word/styles.yaml`: copy it to `styles/<name>.yaml`, edit, and point `word_styles` at it to keep the round trip stable.
 - **Tables** in `csv`, `tsv` or `markdown` format are referenced from Markdown with `{{tab:<id>}}` and render identically in PDF, HTML and Word. A `latex` table is a raw tabular fragment, used with `\input{}` in a ```` ```latex ```` block. Plain pipe tables work inline too; `src/manuscript/docs/results.md` shows both.
 
+## Imports
+
+A number, figure or table that another document or a talk also quotes is declared once and imported. Uncomment the `imports:` block in a document's `manifest.yaml`:
+
+```yaml
+imports:
+  - from: ../../../shared            # a folder holding manifest.yaml, or another document: ../proposal
+    variables: [cohort_size]         # `all`, a list, or {LOCAL_NAME: name_there}
+    figures: [study_design]
+    tables: all
+```
+
+Then `{{cohort_size}}`, `{{fig:study_design}}` and `{{tab:cohort}}` work like anything declared in this manifest, and the HTML viewer's provenance panel says where an imported number is defined. An import that doesn't resolve stops the build. [presentation-sanity](https://github.com/yakaboskic/presentation-sanity) reads the same block, so a paper and its talk can share one manifest; [sanitism](https://github.com/yakaboskic/sanitism) sets up a repository that way (`uvx sanitism init`). The rules are in [docs/imports.md](https://github.com/yakaboskic/document-sanity/blob/main/docs/imports.md).
+
 ## Word output
 
 `templates/article.docx` carries a header logo (`templates/logo.png`), a page-of-N field with a brand-color rule, a "Built with document-sanity" footer, a diagonal "DRAFT" watermark behind the text, and six named styles (Title, Heading 1–3, Caption, Code).

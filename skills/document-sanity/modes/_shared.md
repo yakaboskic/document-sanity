@@ -86,6 +86,7 @@ table when they disagree.
 | `import --source DIR …` / `convert FILE` | LaTeX → markdown (see `import` mode) |
 | `drawio sync / status / add-asset` | draw.io compositions (see `figures` mode) |
 | `skills [--force]` | reinstall this skill from the installed tool |
+| `update [--dry-run]` | move the project to the running release: pin, `uv.lock`, this skill. Run as `uvx document-sanity@latest update` for the newest |
 | `pages init` | write the GitHub Pages workflow (see `deploy` mode) |
 
 Build `build` before `html`/`word` when you run them by hand: `build` clears

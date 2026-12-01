@@ -62,6 +62,7 @@ You write plain text that diffs well. One `manifest.yaml` per document holds the
 | `document-sanity preview` | preview blocks in each `.md` | Makes ```` ```latex ```` blocks readable on GitHub. |
 | `document-sanity new-version` | a copied `src/<doc>/` | A new version is a new folder. |
 | `document-sanity site` / `pages init` | `site/`, a Pages workflow | Publish every document ([below](#publish-on-github-pages)). |
+| `uvx document-sanity@latest update` | the pin, `uv.lock`, the agent skill | Move the project to the newest release ([below](#update-a-project)). |
 
 <details>
 <summary><b>Every command</b></summary>
@@ -81,6 +82,7 @@ You write plain text that diffs well. One `manifest.yaml` per document holds the
 | `document-sanity new-version` | Copied `src/<doc>/` | Snapshot a document into a new version folder. |
 | `document-sanity import` | New `src/<doc>/` tree | Convert an existing `\input{}`-style LaTeX project into Markdown sources. |
 | `document-sanity skills` | `.claude/skills/`, `.agents/skills/` | Install or refresh the [agent skill](#agent-skill). |
+| `document-sanity update` | New pin in `pyproject.toml`, `uv.lock`, the agent skill | Bring the project up to the release that is running; `uvx document-sanity@latest update` for the newest ([below](#update-a-project)). `--dry-run` to look first. |
 | `document-sanity convert file.md/.tex` | The other format | One-off md↔tex conversion (useful for scripting). |
 | `document-sanity drawio sync <fig-id>` | Refreshed `figures/<id>/<id>.png` | Re-import regenerated source assets into a draw.io-composed figure and re-export the PNG ([docs](docs/drawio-figures.md)). |
 | `document-sanity drawio status <fig-id>` | Exit 1 if stale | CI-friendly staleness check for composed figures. |
