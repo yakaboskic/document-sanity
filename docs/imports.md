@@ -99,6 +99,12 @@ An import resolves or the command stops; nothing falls back to `XXXX`.
 
 `build`, `html`, `word`, `preview`, `check` and `site` all stop on these.
 
+What an import guarantees is that the thing exists. Whether an output can use
+the formats that exist is the same rule as for a local figure: Word needs a
+raster (`.png`, `.jpg`) and shows a captioned placeholder without one, and
+pdflatex can't include an `.svg`. Give a shared figure a `.png` next to its
+`.svg` if a paper will use it.
+
 ## Where the files go
 
 Imported figures and tables are copied into each build next to the local ones
