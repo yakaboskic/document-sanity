@@ -250,6 +250,21 @@ It is self-contained apart from the Tailwind and KaTeX CDNs. Serve it with `pyth
 
 </details>
 
+## Update a project
+
+```bash
+uvx document-sanity@latest update      # from anywhere inside the project
+uv sync
+```
+
+`update` brings a project up to the release that is running, so `@latest` updates to the newest one:
+
+- **The pin** in `pyproject.toml` moves to that release. It never moves down.
+- **`uv.lock`** is re-resolved (in a uv workspace, the workspace's one lock).
+- **The agent skill** is refreshed wherever it is installed: in the project, or at the root of the repository around it.
+
+Your documents, `templates/`, `styles/` and the `Makefile` are not touched, and a Pages workflow written by an older `pages init` is pointed out rather than rewritten. `--dry-run` says what would change. Read the [release notes](https://github.com/yakaboskic/document-sanity/releases) for anything a release asks of you.
+
 ## Agent skill
 
 `init` installs a skill for coding agents into `.claude/skills/document-sanity/` (Claude Code: `/document-sanity [mode]`) and `.agents/skills/document-sanity/` (other agents). Ask for the work instead of looking up flags:
@@ -268,7 +283,7 @@ The other modes: `init`, `figures` (including draw.io sync), `variables`, `cite`
 - **It checks the version.** When `document-sanity --version` differs from the version it was written for, it trusts `--help` over its own text.
 - **It ends every iteration with `preview`**, runs `check` before saying done, and asks before anything public.
 
-The wheel carries the skill; `document-sanity skills [--force]` refreshes it after an upgrade. The repo is also a Claude Code plugin (`.claude-plugin/plugin.json`).
+The wheel carries the skill; [`update`](#update-a-project) refreshes it with each release, and `document-sanity skills [--force]` installs or restores it on its own. The repo is also a Claude Code plugin (`.claude-plugin/plugin.json`).
 
 ## House rules
 

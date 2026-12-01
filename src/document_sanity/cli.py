@@ -121,6 +121,41 @@ def cmd_skills(args: argparse.Namespace) -> int:
     return 0
 
 
+def print_update(report, tool: str, releases: str) -> None:
+    name = report.root.name
+    print(f"  update {name} → {tool} v{report.version}")
+    print(f"    pyproject.toml   {report.pin}")
+    if report.skill_dirs:
+        print(f"    agent skill      {', '.join(report.skill_dirs)} ({report.skill_files} file(s) refreshed)")
+    for label, files in (("added", getattr(report, "added", [])), ("replaced", getattr(report, "replaced", []))):
+        if files:
+            print(f"    {label:<16} {', '.join(files)}")
+    print(f"    uv.lock          {report.lock}")
+    for note in report.notes:
+        print(f"    note: {note}")
+    if report.pin_changed and not report.failed:
+        print("\n  next:")
+        print("    uv sync                # install the new release")
+        print(f"    what changed: {releases}")
+
+
+def cmd_update(args: argparse.Namespace) -> int:
+    """Bring this project up to the release that is running."""
+    from . import update as up
+    from .project import find_project_root
+
+    root = find_project_root(Path(args.root)) or Path(args.root).resolve()
+    try:
+        report = up.update_project(root, lock=not args.no_lock, dry_run=args.dry_run)
+    except up.UpdateError as e:
+        print(f"  error: {e}", file=sys.stderr)
+        return 1
+    if args.dry_run:
+        print("  (dry run: nothing was written)")
+    print_update(report, up.TOOL, up.RELEASES)
+    return 1 if report.failed else 0
+
+
 def _project(args: argparse.Namespace, command: str, *, here_only: bool = True):
     """(root, chosen docs) for the project-wide commands, or an exit code.
 
@@ -924,6 +959,21 @@ def build_parser() -> argparse.ArgumentParser:
     skills_p.add_argument('--root', '-r', default='.', help='Project root (default: found from cwd)')
     skills_p.add_argument('--force', action='store_true', help="Overwrite a skill you've edited")
 
+    update_p = subparsers.add_parser(
+        "update",
+        help="Bring this project up to this release: the pin, the lock, the agent skill",
+        description=(
+            "Move the document-sanity pin in pyproject.toml to the version that is "
+            "running, re-resolve uv.lock, and refresh the agent skill wherever it is "
+            "installed. Run the newest release to update to it: "
+            "`uvx document-sanity@latest update`. Documents, templates/, styles/ and "
+            "the Makefile are yours and are not touched."
+        ),
+    )
+    update_p.add_argument('--root', '-r', default='.', help='Where to start (the project root is found by walking up)')
+    update_p.add_argument('--no-lock', action='store_true', help="Don't run `uv lock`")
+    update_p.add_argument('--dry-run', action='store_true', help="Say what would change; write nothing")
+
     # --- check / site: shared options ---
     docs_help = ("Documents (folders under src/). Default: all of them, or the one "
                  "you're inside.")
@@ -988,6 +1038,7 @@ def build_parser() -> argparse.ArgumentParser:
 HANDLERS = {
     'init': cmd_init,
     'skills': cmd_skills,
+    'update': cmd_update,
     'build': cmd_build,
     'new-version': cmd_new_version,
     'import': cmd_import,

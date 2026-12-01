@@ -22,7 +22,8 @@ help:
 	@echo "document-sanity auto-detects the latest src/<name>/ directory."
 
 # document-sanity is pinned to a release tag in pyproject.toml. To upgrade,
-# change the tag and run `make update` (or `uv lock && uv sync`).
+# run `uvx document-sanity@latest update`, then `uv sync`. (By hand: change
+# the tag and run `make update`.)
 install:
 	uv sync
 

@@ -201,13 +201,15 @@ This repo's own workflow is generated with `--only-repo yakaboskic/document-sani
 
 ## Upgrade document-sanity
 
-`pyproject.toml` pins a release tag, so every copy builds with the same tool. To upgrade, read the [release notes](https://github.com/yakaboskic/document-sanity/releases), change the tag on the dependency line, then:
+`pyproject.toml` pins a release tag, so every copy builds with the same tool. To move to the newest release, read the [release notes](https://github.com/yakaboskic/document-sanity/releases), then:
 
 ```bash
-make update                                   # uv lock && uv sync
-uv run document-sanity skills --force         # the skill that matches the new tool
+uvx document-sanity@latest update             # moves the pin, re-resolves uv.lock, refreshes the agent skill
+uv sync                                       # install it
 make check
 ```
+
+`update --dry-run` says what would change. By hand it is the same three steps: change the tag on the dependency line, `make update` (`uv lock && uv sync`), and `uv run document-sanity skills --force`.
 
 `make install-pinned` installs strictly from `uv.lock` and fails if it's stale, for CI.
 

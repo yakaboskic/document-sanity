@@ -57,7 +57,9 @@ This skill was written for the version in `metadata.version` above. If the
 CLI reports a different version, **the CLI wins**: before you rely on a flag
 or command named here, read `uv run document-sanity <command> --help`. Then
 suggest `uv run document-sanity skills --force` to bring this skill up to
-date with the installed tool.
+date with the installed tool. To move the project itself to the newest
+release (the pin in `pyproject.toml`, `uv.lock` and this skill together):
+`uvx document-sanity@latest update`, then `uv sync`.
 
 If `uv run` can't find the tool, the project isn't installed yet: run
 `uv sync` first, as in `init` mode.

@@ -10,9 +10,10 @@ requires-python = ">=3.10"
 license = {text = "MIT"}            # TEMPLATE: adjust or remove
 
 # document-sanity is the only runtime dependency, pinned to a release tag so
-# every clone builds with the same tool. To upgrade, change the tag below to a
-# newer release (https://github.com/yakaboskic/document-sanity/releases) and
-# run `uv lock && uv sync`.
+# every clone builds with the same tool. To upgrade, run
+# `uvx document-sanity@latest update`, then `uv sync`. (By hand: change the tag
+# below to a newer release, https://github.com/yakaboskic/document-sanity/releases,
+# and run `uv lock && uv sync`.)
 dependencies = [
     "document-sanity @ git+https://github.com/yakaboskic/document-sanity.git@v0.3.0",
 ]
