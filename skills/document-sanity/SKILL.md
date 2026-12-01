@@ -13,7 +13,7 @@ argument-hint: "[init | onboard | iterate | figures | variables | cite | word | 
 user-invocable: true
 license: MIT
 metadata:
-  version: "0.2.2"
+  version: "0.3.0"
   family: sanitism
 ---
 
@@ -36,6 +36,10 @@ Walk up from the current directory to the nearest folder that has **both**
 Call that folder `ROOT`. Run every command from `ROOT` and resolve every path
 in the mode files against it, never against the shell's starting directory.
 
+- Neither found walking up, but the current folder has a `docs/` that
+  matches (next to `present/` and `shared/`): a joint
+  [sanitism](https://sanitism.dev) repository. `ROOT` is `docs/`, and the
+  repository root is not a project: read its `AGENTS.md`, and don't `init`.
 - Neither found: there's no project yet. Use `init` mode.
 - `src/<doc>/manifest.yaml` but no such `pyproject.toml` (an older paper repo,
   or the tool's own checkout): commands still work through

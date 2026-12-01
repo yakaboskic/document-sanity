@@ -44,6 +44,18 @@ sections:
   - docs/discussion.md
   - _bibliography
 
+# Imports take variables, figures and tables from another manifest (a shared
+# folder, another document, a presentation-sanity project), so a number this
+# paper and a talk both quote is declared once. `from` is a folder holding
+# manifest.yaml, relative to this file; each kind is `all`, a list of names,
+# or a `LOCAL_NAME: name_there` mapping. An import that doesn't resolve stops
+# the build. See document-sanity's docs/imports.md.
+# imports:
+#   - from: ../../../shared
+#     variables: [cohort_size]
+#     figures: [study_design]
+#     tables: all
+
 # Variables referenced from markdown with {{NAME}} or {{NAME:fmt}} syntax.
 # Two forms: `NAME: value` is the simple form; the full form adds a
 # `provenance:` block that powers the HTML viewer's side panel.
