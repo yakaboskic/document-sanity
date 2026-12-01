@@ -603,76 +603,77 @@ def _resolve_relative_image(src: str, ctx: RenderContext) -> Optional[Path]:
 #   *x* / _x_              -> italic
 #   `x`                    -> monospace
 #
-# Nesting is flat (don't try to parse bold-inside-italic cross-combinations —
-# the wordy markdown cases we see in papers don't exercise that).
+# An emphasised span is tokenized again with its bold/italic carried in, so
+# what sits inside it (a subscript, code, more emphasis) becomes runs of its
+# own: `*r<sub>g</sub>*` is an italic "r" and an italic-subscript "g".
+
+# <sup>/<sub> and \textsuperscript{}/\textsubscript{} are swapped for these
+# before scanning. \x01 can't occur in a document, and isn't legal in XML: a
+# sentinel must never reach a run's text (escape_xml drops it as a last resort).
+_SUP_OPEN, _SUP_CLOSE = "\x01SUP\x01", "\x01/SUP\x01"
+_SUB_OPEN, _SUB_CLOSE = "\x01SUB\x01", "\x01/SUB\x01"
+_VERT_SENTINELS = (
+    (_SUP_OPEN, _SUP_CLOSE, "superscript"),
+    (_SUB_OPEN, _SUB_CLOSE, "subscript"),
+)
+
 
 def _tokenize_inline(text: str) -> list[RichText]:
+    # Pre-process super/subscript markers — both <sup>X</sup> /
+    # <sub>X</sub> (the portable form) and \textsuperscript{X} /
+    # \textsubscript{X} (LaTeX-native source).
+    text = re.sub(r'<sup>(.+?)</sup>', lambda m: f'{_SUP_OPEN}{m.group(1)}{_SUP_CLOSE}', text, flags=re.IGNORECASE)
+    text = re.sub(r'<sub>(.+?)</sub>', lambda m: f'{_SUB_OPEN}{m.group(1)}{_SUB_CLOSE}', text, flags=re.IGNORECASE)
+    text = re.sub(r'\\textsuperscript\{([^{}]*)\}', lambda m: f'{_SUP_OPEN}{m.group(1)}{_SUP_CLOSE}', text)
+    text = re.sub(r'\\textsubscript\{([^{}]*)\}', lambda m: f'{_SUB_OPEN}{m.group(1)}{_SUB_CLOSE}', text)
+    return _scan_inline(text, bold=False, italic=False)
+
+
+def _scan_inline(text: str, *, bold: bool, italic: bool) -> list[RichText]:
+    """Runs for `text`, every one of them carrying the enclosing bold/italic."""
     runs: list[RichText] = []
     i = 0
     n = len(text)
     buf: list[str] = []
-    active_bold = False
-    active_italic = False
 
-    def flush(extra_font: Optional[str] = None):
+    def flush():
         if not buf:
             return
         runs.append(RichText(
             text="".join(buf),
-            bold=True if active_bold else None,
-            italic=True if active_italic else None,
-            font=extra_font,
+            bold=True if bold else None,
+            italic=True if italic else None,
         ))
         buf.clear()
-
-    # Pre-process super/subscript markers — both <sup>X</sup> /
-    # <sub>X</sub> (the portable form) and \textsuperscript{X} /
-    # \textsubscript{X} (LaTeX-native source). Replace with sentinel
-    # markers we can detect during the inline scan below, since the
-    # tokenizer otherwise has no notion of nested runs.
-    SUP_OPEN, SUP_CLOSE = "\x01SUP\x01", "\x01/SUP\x01"
-    SUB_OPEN, SUB_CLOSE = "\x01SUB\x01", "\x01/SUB\x01"
-    text = re.sub(r'<sup>(.+?)</sup>', lambda m: f'{SUP_OPEN}{m.group(1)}{SUP_CLOSE}', text, flags=re.IGNORECASE)
-    text = re.sub(r'<sub>(.+?)</sub>', lambda m: f'{SUB_OPEN}{m.group(1)}{SUB_CLOSE}', text, flags=re.IGNORECASE)
-    text = re.sub(r'\\textsuperscript\{([^{}]*)\}', lambda m: f'{SUP_OPEN}{m.group(1)}{SUP_CLOSE}', text)
-    text = re.sub(r'\\textsubscript\{([^{}]*)\}', lambda m: f'{SUB_OPEN}{m.group(1)}{SUB_CLOSE}', text)
-    n = len(text)
 
     while i < n:
         ch = text[i]
 
-        # Super/subscript sentinels emitted by the pre-pass above.
-        if text.startswith(SUP_OPEN, i):
-            flush()
-            j = text.find(SUP_CLOSE, i + len(SUP_OPEN))
-            if j != -1:
-                runs.append(RichText(
-                    text=text[i + len(SUP_OPEN) : j],
-                    vert_align="superscript",
-                    bold=True if active_bold else None,
-                    italic=True if active_italic else None,
-                ))
-                i = j + len(SUP_CLOSE)
+        # Super/subscript sentinels from the pre-pass. The inside is scanned
+        # too, so emphasis within a subscript still applies.
+        matched = False
+        for opener, closer, align in _VERT_SENTINELS:
+            if not text.startswith(opener, i):
                 continue
-        if text.startswith(SUB_OPEN, i):
-            flush()
-            j = text.find(SUB_CLOSE, i + len(SUB_OPEN))
-            if j != -1:
-                runs.append(RichText(
-                    text=text[i + len(SUB_OPEN) : j],
-                    vert_align="subscript",
-                    bold=True if active_bold else None,
-                    italic=True if active_italic else None,
-                ))
-                i = j + len(SUB_CLOSE)
+            j = text.find(closer, i + len(opener))
+            if j == -1:
                 continue
+            flush()
+            for run in _scan_inline(text[i + len(opener) : j], bold=bold, italic=italic):
+                run.vert_align = align
+                runs.append(run)
+            i = j + len(closer)
+            matched = True
+            break
+        if matched:
+            continue
 
         # Backtick-delimited code span. Apply the template's "Code"
         # character style (rStyle) so the template author's choice of
         # mono font, color, and size propagates here. If the template
         # doesn't define a Code character style, the run still renders
         # (just without monospace) — author can add one to fix that.
-        # _tokenize_inline doesn't take ctx, so we can't fall back to
+        # The tokenizer doesn't take ctx, so we can't fall back to
         # ctx.builder.styles["fonts"]["mono"] here; the rstyle is the
         # cleanest path either way.
         if ch == "`":
@@ -698,7 +699,7 @@ def _tokenize_inline(text: str) -> list[RichText]:
                 buf.append(ch)
                 i += 1
                 continue
-            runs.append(RichText(text=text[i + 3 : end], bold=True, italic=True))
+            runs.extend(_scan_inline(text[i + 3 : end], bold=True, italic=True))
             i = end + 3
             continue
 
@@ -711,21 +712,23 @@ def _tokenize_inline(text: str) -> list[RichText]:
                 buf.append(ch)
                 i += 1
                 continue
-            runs.append(RichText(text=text[i + 2 : end], bold=True))
+            runs.extend(_scan_inline(text[i + 2 : end], bold=True, italic=italic))
             i = end + 2
             continue
 
-        # Italic *x* / _x_ (require word boundary to avoid eating snake_case)
+        # Italic *x* / _x_
         if ch in "*_":
-            prev = text[i - 1] if i > 0 else ""
             nxt = text[i + 1] if i + 1 < n else ""
             if nxt and nxt != ch and not nxt.isspace():
                 end = text.find(ch, i + 1)
                 if end != -1 and end > i + 1:
                     candidate_after = text[end + 1 : end + 2]
-                    if not candidate_after.isalnum():
+                    # `_` inside a word is an identifier (snake_case), not
+                    # emphasis. `*` has no such reading, so `*r*²` and `*r*2`
+                    # close: '²'.isalnum() is True, and must not block them.
+                    if ch == "*" or not candidate_after.isalnum():
                         flush()
-                        runs.append(RichText(text=text[i + 1 : end], italic=True))
+                        runs.extend(_scan_inline(text[i + 1 : end], bold=bold, italic=True))
                         i = end + 1
                         continue
 

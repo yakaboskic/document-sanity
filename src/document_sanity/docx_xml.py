@@ -14,13 +14,20 @@ Terminology reminder:
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any, Optional
 
 
 # ---- low-level escape ------------------------------------------------------
 
+# Characters XML 1.0 can't hold, escaped or not. One in a run's text makes
+# document.xml unparseable and the .docx unopenable.
+_ILLEGAL_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
+
+
 def escape_xml(text: str) -> str:
+    text = _ILLEGAL_XML.sub("", text)
     return (
         text.replace("&", "&amp;")
         .replace("<", "&lt;")
