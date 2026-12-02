@@ -33,7 +33,7 @@ survive; its body is replaced. A template should be a shell.
 
 The starter's `templates/article.docx` is quiet on purpose (Georgia in ink,
 hairline rules, one highlighter rule under the title). Its header has a small
-wordmark and "page / pages", its footer one line, and a faint diagonal DRAFT
+"Sanitism" wordmark and "page / pages", its footer one line, and a faint diagonal DRAFT
 picture sits behind the text. Both pictures are embedded in the .docx;
 `templates/logo.png` and `templates/watermark.png` are only their sources, so
 replacing those files changes nothing. To swap one, the user opens the .docx

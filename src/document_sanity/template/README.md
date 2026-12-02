@@ -168,7 +168,7 @@ Then `{{cohort_size}}`, `{{fig:study_design}}` and `{{tab:cohort}}` work like an
 
 ## Word output
 
-`templates/article.docx` is deliberately quiet, in the look of [sanitism.dev](https://sanitism.dev): Georgia in ink (`#172033`), headings told apart by size rather than color, hairline rules, tables with a tinted header row, inline code on a pale tint, and one stroke of highlighter under the title. The header carries a small wordmark and `page / pages` over a hairline, the footer a "Built with document-sanity" line, and a faint diagonal "DRAFT" sits behind the text. It has nine named styles the build uses: Normal, Title, Heading 1–3, Caption, Code, Header and Footer.
+`templates/article.docx` is deliberately quiet, in the look of [sanitism.dev](https://sanitism.dev): Georgia in ink (`#172033`), headings told apart by size rather than color, hairline rules, tables with a tinted header row, inline code on a pale tint, and one stroke of highlighter under the title. The header carries a small "Sanitism" wordmark and `page / pages` over a hairline, the footer a "Built with document-sanity" line, and a faint diagonal "DRAFT" sits behind the text. It has nine named styles the build uses: Normal, Title, Heading 1–3, Caption, Code, Header and Footer.
 
 The template's headers, footers, theme, fonts and page layout are kept; only the body is generated. `document-sanity word` then lays the file out: table rows stay together and header rows repeat, headings keep with the next paragraph, figures keep with their captions, and equations take the paragraph's font size.
 

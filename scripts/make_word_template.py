@@ -11,7 +11,7 @@ and replaces what carries the look:
 - the named styles the build uses: Normal, Title, Heading 1-3, Caption, Code,
   Header, Footer, Hyperlink;
 - the theme's fonts and accent color;
-- the header (a small wordmark, `page / pages`, a hairline rule), the footer,
+- the header (a small Sanitism wordmark, `page / pages`, a hairline rule), the footer,
   and the faint DRAFT picture behind the text.
 
 The look follows sanitism.dev: ink text, hairline rules, a serif face, and
@@ -71,11 +71,11 @@ def font(name: str, size: int, font_dir: Path | None) -> ImageFont.FreeTypeFont:
 # ── pictures ─────────────────────────────────────────────────────────────────
 
 def make_logo(font_dir: Path | None) -> tuple[bytes, tuple[int, int]]:
-    """The wordmark: the tool's name with a stroke of highlighter behind it."""
+    """The wordmark: "Sanitism" on a stroke of highlighter, as the site sets it."""
     scale = 8                                     # px per pt: crisp at 8pt in print
     size = 9 * scale
     face = font("Georgia Bold.ttf", size, font_dir)
-    text = "document-sanity"
+    text = "Sanitism"
     left, top, right, bottom = face.getbbox(text)
     pad_x = round(0.16 * size)
     ascent, descent = face.getmetrics()
@@ -252,7 +252,7 @@ def header_xml(logo_px: tuple[int, int]) -> str:
         '<w:tab w:val="right" w:pos="9360"/></w:tabs>'
         f'<w:pBdr><w:bottom w:val="single" w:sz="4" w:space="6" w:color="{RULE}"/></w:pBdr></w:pPr>'
         f'<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="{cx}" cy="{cy}"/>'
-        '<wp:docPr id="1" name="Logo" descr="document-sanity"/>'
+        '<wp:docPr id="1" name="Logo" descr="Sanitism"/>'
         '<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>'
         f'{_picture("rId1", "logo.png", cx, cy)}</wp:inline></w:drawing></w:r>'
         f'<w:r><w:tab/></w:r>{_field("PAGE")}'
