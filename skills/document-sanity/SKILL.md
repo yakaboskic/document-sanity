@@ -13,7 +13,7 @@ argument-hint: "[init | onboard | iterate | figures | variables | cite | word | 
 user-invocable: true
 license: MIT
 metadata:
-  version: "0.3.0"
+  version: "0.4.0"
   family: sanitism
 ---
 

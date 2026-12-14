@@ -15,7 +15,7 @@ license = {text = "MIT"}            # TEMPLATE: adjust or remove
 # below to a newer release, https://github.com/yakaboskic/document-sanity/releases,
 # and run `uv lock && uv sync`.)
 dependencies = [
-    "document-sanity @ git+https://github.com/yakaboskic/document-sanity.git@v0.3.0",
+    "document-sanity @ git+https://github.com/yakaboskic/document-sanity.git@v0.4.0",
 ]
 
 [build-system]
