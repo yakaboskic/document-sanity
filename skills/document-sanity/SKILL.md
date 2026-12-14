@@ -13,7 +13,7 @@ argument-hint: "[init | onboard | iterate | figures | variables | cite | word | 
 user-invocable: true
 license: MIT
 metadata:
-  version: "0.3.0"
+  version: "0.4.0"
   family: sanitism
 ---
 
@@ -101,7 +101,7 @@ document-sanity, one markdown source, three printouts
   /document-sanity iterate    edit → preview → build, until it's right
   /document-sanity figures    figures/<id>/<id>.{pdf,png,svg,html}, draw.io sync
   /document-sanity variables  {{NUMBERS}} with provenance; {{tab:data}} tables
-  /document-sanity cite       \cite{} and references.bib; \ref{} and \label{}
+  /document-sanity cite       \cite{} and references.bib; \dapper{}; \ref{} and \label{}
   /document-sanity word       the .docx template, styles, pagination pass
   /document-sanity version    snapshot a document into a new folder
   /document-sanity import     LaTeX → markdown

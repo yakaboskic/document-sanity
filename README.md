@@ -71,7 +71,8 @@ You write plain text that diffs well. One `manifest.yaml` per document holds the
 |---|---|---|
 | `document-sanity init [DIR]` | A project from the template | Start a new project ([above](#start-a-project)). |
 | `document-sanity build --compile` | `out/<doc>/pdf/main.pdf` | Build the LaTeX tree and compile the PDF. |
-| `document-sanity html --open` | `out/<doc>/html/index.html` | Interactive viewer: TOC sidebar, KaTeX math, clickable variables with a provenance panel, hyperlinked bibliography. |
+| `document-sanity html --open` | `out/<doc>/html/index.html` | Interactive viewer: TOC sidebar, KaTeX math, clickable variables with a provenance panel, hyperlinked bibliography. With `evidence:` in the manifest, the review layer: each number marked traced, computed or typed by hand, and an Evidence panel. |
+| `document-sanity html --publication` | `out/<doc>/html-publication/index.html` | The page as a publication output: no review layer; `\dapper{}` citations dropped, or listed in the references with `dapper_citations: references`. |
 | `document-sanity word` | `out/<doc>/word/main.docx` | Word document from a `.docx` template in `templates/`. Styles are extracted from the template, figures are embedded, citations render as a numbered References list, and tables, headings and figures are kept together across page breaks (`--no-layout` skips that). |
 | `document-sanity word --extract-styles` | `out/<doc>/word/styles.json` | Dump the template's extracted styles to hand-tune before the next build. |
 | `document-sanity preview` | Inline preview blocks in each `.md` | Make ```` ```latex ```` figure/equation/table blocks render as `![alt](path)` / `$$...$$` / `\|cell\|` so GitHub shows something meaningful. Idempotent; hash-tagged. |
@@ -159,6 +160,9 @@ figures:
 
 tables:
   subgroup_summary: { source: tables/subgroup_summary.csv, format: csv }
+
+# evidence: ../../shared/evidence.json   # optional: an evidence file (sanitism accounts export)
+# dapper_citations: drop                 # what publication outputs do with \dapper{}: drop | references
 ```
 
 ## Writing in Markdown
@@ -183,6 +187,7 @@ We analyzed {{NUM_SAMPLES:,}} samples ($p = {{PVAL:.2e}}$), summarized in Table 
 - **Tables** come from CSV, TSV, Markdown or LaTeX files via `{{tab:<id>}}`, or as plain pipe tables inline.
 - **Imports** take variables, figures and tables from another manifest: a `shared/` folder, another document, or a [presentation-sanity](https://github.com/yakaboskic/presentation-sanity) project, so a paper and its talk quote one number ([docs](docs/imports.md)).
 - **Citations and references** are LaTeX-shaped everywhere: `\cite{key}` against `references.bib`, and `\ref{fig:…}` / `tab:` / `eq:` labels numbered in every output ([docs](docs/references-and-labels.md)).
+- **Evidence.** With `evidence:` in the manifest (a path to the JSON that `sanitism accounts export` writes), `\dapper{handle}` cites any object in it, apart from BibTeX. The HTML page shows it as a chip and traces numbers, tables and figures to the file; publication outputs (PDF, Word, `html --publication`) drop it, or list it after the BibTeX entries with `dapper_citations: references` (HTML only; PDF and Word drop it with a warning). The PDF drops it in `.tex` sections, `.tex` tables and the title as well, and defines `\dapper` to print nothing wherever one still reaches LaTeX; a listed entry's year is `metadata.year`, else the year in `metadata.date`, else none.
 - **LaTeX where it counts.** Anything Markdown can't say goes in a ```` ```latex ```` block. `document-sanity preview` writes a readable stand-in next to each one so GitHub, VS Code and Obsidian show something real ([docs](docs/preview-blocks.md)).
 
 ## Check before you share
@@ -193,7 +198,7 @@ uv run document-sanity check manuscript   # or some (inside src/<doc>/, that one
 uv run document-sanity check --no-pdf     # no TeX here
 ```
 
-For each document, in order: `preview --check` (every ```` ```latex ```` block's preview is current), the LaTeX build compiled to PDF (`!` errors in the log fail it; no TeX installed is a warning), unresolved references (undefined `{{VARIABLES}}`, `\cite` keys missing from `references.bib`, `\ref`s with no `\label`, sections listed but missing), the HTML viewer, and the Word file. Builder output is shown only for a failing step (`-v` shows everything). It exits non-zero on any error, so it works in CI too.
+For each document, in order: `preview --check` (every ```` ```latex ```` block's preview is current), the LaTeX build compiled to PDF (`!` errors in the log fail it; no TeX installed is a warning), unresolved references (undefined `{{VARIABLES}}`, `\cite` keys missing from `references.bib`, `\ref`s with no `\label`, sections listed but missing; with `evidence:`, an evidence file that can't be read, a `\dapper{}` handle it doesn't have, and a variable whose value differs from the file's), the HTML viewer, and the Word file. Builder output is shown only for a failing step (`-v` shows everything). It exits non-zero on any error, so it works in CI too.
 
 ## Publish on GitHub Pages
 

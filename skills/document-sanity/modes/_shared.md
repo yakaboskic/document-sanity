@@ -77,7 +77,8 @@ table when they disagree.
 |---|---|
 | `preview -V DOC [--check]` | refresh (or just check) the preview blocks in `src/DOC/docs/` |
 | `build -V DOC [--compile]` | LaTeX tree → `out/DOC/latex/`; `--compile` → `out/DOC/pdf/main.pdf` (needs TeX) |
-| `html -V DOC` | interactive viewer → `out/DOC/html/index.html` |
+| `html -V DOC` | interactive viewer → `out/DOC/html/index.html` (with `evidence:`, the review layer) |
+| `html -V DOC --publication` | the page as a publication output → `out/DOC/html-publication/index.html` |
 | `word -V DOC` | Word → `out/DOC/word/main.docx`, laid out (`--no-layout` skips that) |
 | `word --extract-styles …` | dump a `.docx`'s styles to edit (see `word` mode) |
 | `check [DOC…] [--no-pdf]` | every target + preview check + unresolved references |

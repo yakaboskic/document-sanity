@@ -8,7 +8,9 @@ For each document under `src/` it runs, in order:
   when no TeX is installed, or with `--no-pdf`). `! …` lines in the log are
   errors;
 - **refs**: every `{{VARIABLE}}` is defined, every `\\cite{key}` is in
-  `references.bib` and every `\\ref{label}` has a `\\label`;
+  `references.bib` and every `\\ref{label}` has a `\\label`; the manifest's
+  `evidence:` file reads, every `\\dapper{handle}` is in it, and a variable
+  it knows by name has its value;
 - **html**: the interactive viewer;
 - **word**: the .docx, laid out (the builder's own pagination pass). A
   project's old `scripts/finalize_word_layout.py` isn't run: the builder does
@@ -109,14 +111,10 @@ def _line(text: str, offset: int) -> int:
     return text.count("\n", 0, offset) + 1
 
 
-def reference_findings(root: Path, doc: str, manifest) -> list[str]:
-    """Unknown citation keys and \\ref labels, as `path:line  message`."""
-    from .bib import load_bib
-    from .labels import collect_labels
-
+def _sources(root: Path, doc: str, manifest) -> list[tuple[str, str]]:
+    """(where, text) for each section and the abstract; a missing section is
+    `\\missing{section}`."""
     src_dir = root / "src" / doc
-    bib = load_bib(root, doc)
-    labels = collect_labels(manifest, src_dir)
     sources: list[tuple[str, str]] = []
     for section in manifest.sections:
         path = src_dir / section
@@ -128,9 +126,20 @@ def reference_findings(root: Path, doc: str, manifest) -> list[str]:
         sources.append((_rel(root, path), path.read_text(encoding="utf-8")))
     if manifest.metadata.abstract:
         sources.append((f"src/{doc}/manifest.yaml (abstract)", manifest.metadata.abstract))
+    return sources
+
+
+def reference_findings(root: Path, doc: str, manifest) -> list[str]:
+    """Unknown citation keys and \\ref labels, as `path:line  message`."""
+    from .bib import load_bib
+    from .labels import collect_labels
+
+    src_dir = root / "src" / doc
+    bib = load_bib(root, doc)
+    labels = collect_labels(manifest, src_dir)
 
     findings: list[str] = []
-    for where, raw in sources:
+    for where, raw in _sources(root, doc, manifest):
         if raw.startswith("\\missing{"):
             findings.append(f"{where}  section {raw[9:-1]} is listed but doesn't exist")
             continue
@@ -144,6 +153,45 @@ def reference_findings(root: Path, doc: str, manifest) -> list[str]:
             for key in (k.strip() for k in m.group(1).split(",")):
                 if key and key not in labels:
                     findings.append(f"{where}:{_line(text, m.start())}  \\ref{{{key}}}: no \\label{{{key}}}")
+    return findings
+
+
+def evidence_findings(root: Path, doc: str, manifest) -> list[str]:
+    """The evidence file and what cites it, as `path:line  message`: a file
+    that can't be read or has another version, a \\dapper{} handle it doesn't
+    have (or any \\dapper{} with no `evidence:`), and a variable whose name it
+    knows with another value."""
+    from .evidence import DAPPER_TOKEN_RE, EvidenceError, citation_mode, manifest_evidence
+
+    where_manifest = f"src/{doc}/manifest.yaml"
+    findings: list[str] = []
+    evidence = None
+    try:
+        citation_mode(manifest)
+    except EvidenceError as e:
+        findings.append(f"{where_manifest}  {e}")
+    try:
+        evidence = manifest_evidence(manifest)
+    except EvidenceError as e:
+        findings.append(f"{where_manifest}  evidence: {e}")
+
+    for where, raw in _sources(root, doc, manifest):
+        if raw.startswith("\\missing{"):
+            continue
+        text = _blank(raw)
+        for m in DAPPER_TOKEN_RE.finditer(text):
+            handle = m.group(1).strip()
+            at = f"{where}:{_line(text, m.start())}  \\dapper{{{handle}}}"
+            if not manifest.evidence:
+                findings.append(f"{at}: the manifest names no `evidence:` file")
+            elif evidence is not None and handle not in evidence.objects:
+                findings.append(f"{at}: not in the evidence file")
+
+    if evidence is not None:
+        for name, entry in manifest.variables.items():
+            why = evidence.mismatch(name, entry.value)
+            if why:
+                findings.append(f"{where_manifest}  variables.{name}: {why}")
     return findings
 
 
@@ -266,6 +314,7 @@ def build_document(
 
     findings = undefined_variable_findings(root, builder.processor.undefined_vars)
     findings += reference_findings(root, doc, builder.manifest)
+    findings += evidence_findings(root, doc, builder.manifest)
     if findings:
         result.steps.append(Step("refs", "error", f"{len(findings)} unresolved reference(s)", findings))
     else:

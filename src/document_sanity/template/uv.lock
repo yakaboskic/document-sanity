@@ -18,7 +18,7 @@ wheels = [
 [[package]]
 name = "document-sanity"
 version = "0.3.0"
-source = { git = "https://github.com/yakaboskic/document-sanity.git?rev=v0.3.0#b757f0809de2597fc62f7f0fa90193b7e6602d85" }
+source = { git = "https://github.com/yakaboskic/document-sanity.git?rev=v0.3.0#27ad5e99eb157c748f907b22f85360fa4e62607c" }
 dependencies = [
     { name = "coolname" },
     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },

@@ -29,6 +29,24 @@ Targets with genetic support are about twice as likely to launch
 - The HTML/Word parser is minimal: no `@string` macros, no nested `{\it …}`.
   Keep entries plain.
 
+## DAPPER citations
+
+With `evidence: <path>` in the manifest (the evidence file `sanitism accounts
+export` writes, relative to the manifest), `\dapper{handle}` cites any object
+in it: a claim, file, run, pipeline or account. It is not a BibTeX key.
+
+- HTML: a chip that opens the object in the Evidence panel.
+- Publication outputs (PDF, Word, `html --publication`): dropped, with the
+  space before it. A token that opens a line keeps that line break (so it
+  never merges into a heading or list item above), so write it on the line
+  of the words it cites, not at the start of the next. `dapper_citations: references` lists them after the
+  BibTeX entries in `html --publication`; PDF and Word drop them with a warning.
+  The PDF drops them in `.tex` sections, `.tex` tables and the title too, and defines `\dapper`
+  to print nothing for any that still reach LaTeX. A listed entry carries the
+  manifest's `metadata.year` (else the year of `metadata.date`, else none).
+- Copy handles from the evidence file; never invent one. `check` reports a
+  handle that isn't in it, and any `\dapper{}` with no `evidence:`.
+
 ## Cross-references
 
 Label floats and sections with a prefix, and refer to them with `\ref`:

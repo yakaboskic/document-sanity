@@ -23,7 +23,11 @@ Highlights:
 
 from __future__ import annotations
 
+import dataclasses
+import html as _html
 import json
+import math
+import re
 import shutil
 from pathlib import Path
 from typing import Optional
@@ -198,6 +202,368 @@ def _build_resolve_variable(processor: VariableProcessor, manifest: Manifest):
     return resolve
 
 
+_STATE_LABELS = (
+    ("traced", "traced"),
+    ("derived", "computed from traced"),
+    ("derived-open", "computed from untraced"),
+    ("described", "with a provenance note"),
+    ("asserted", "typed by hand"),
+)
+_TABLE_MARK_RE = re.compile('<table class="md-table">\n<thead><tr>\n<th>\x05D(\\d+)\x05')
+_FIGURE_RE = re.compile(
+    r'<figure class="figure-(?:img|html)"><(?:img|iframe) src="([^"]*)".*?</figcaption>'
+    r'|<div class="figure-pdf"><embed src="([^"]*)".*?<p class="caption">.*?</p>',
+    re.S,
+)
+_TAB_TOKEN_RE = re.compile(r'\{\{tab:([a-zA-Z_][a-zA-Z0-9_]*)\}\}')
+
+
+def _attr(s: str) -> str:
+    return _html.escape(str(s), quote=True)
+
+
+def _plural(n: int, one: str, many: str) -> str:
+    return f'1 {one}' if n == 1 else f'{n} {many}'
+
+
+def _has_provenance(p) -> bool:
+    """Whether a provenance record (a Provenance, or the dict a variable's
+    span carries) has a field of its own. Where an imported value comes from
+    (`origin`) is not provenance."""
+    if p is None:
+        return False
+    if not isinstance(p, dict):
+        p = vars(p)
+    return any(p.get(f.name) for f in dataclasses.fields(Provenance))
+
+
+def _citation_year(manifest: Manifest) -> str:
+    """The year a \\dapper{} reference carries: metadata `year:`, else the
+    year of metadata `date:`, else none ('': the entry carries no year). Never
+    the build date: rebuilding must not change what a reference says."""
+    meta = manifest.raw.get('metadata') or {}
+    for key in ('year', 'date'):
+        m = re.search(r'\d{4}', str(meta.get(key) or ''))
+        if m:
+            return m.group(0)
+    return ''
+
+
+class EvidenceHooks:
+    """What a manifest's `evidence:` adds to an HTML build (see evidence.py).
+
+    Passed to md_to_html as `hooks`. In a review build (`review=True` with an
+    evidence file) numbers get a state, \\dapper{} becomes a chip and traced
+    tables and figures get a door into the Evidence panel. Otherwise this is a
+    publication build: \\dapper{} is dropped, or numbered into the references
+    after the BibTeX entries (`mode="references"`).
+    """
+
+    def __init__(self, manifest: Manifest, processor: VariableProcessor, evidence,
+                 *, review: bool, mode: str):
+        self.manifest = manifest
+        self.processor = processor
+        self.evidence = evidence
+        self.review = review and evidence is not None
+        self.mode = mode
+        self.traced: dict[str, str] = {}        # variable name -> claim handle
+        self.states: dict[str, int] = {k: 0 for k, _ in _STATE_LABELS}
+        self.var_handles: list[str] = []        # claims of the traced numbers shown
+        self.chips: list[str] = []              # \dapper{} handles, in order
+        self.derivations: dict[str, dict] = {}  # data-var of an {{op:}} -> its tree
+        self.doors: list[tuple[str, str]] = []  # (table|figure, file handle)
+        self.refs: list[str] = []               # handles numbered into the references
+        self.no_evidence: list[str] = []        # \dapper{} with no evidence file
+        self.unknown: list[str] = []            # \dapper{} handles not in the file
+        self._pending_tables: list[str] = []
+        if evidence is not None:
+            for name, entry in manifest.variables.items():
+                handle = evidence.traced(name, entry.value)
+                if handle:
+                    self.traced[name] = handle
+                else:
+                    why = evidence.mismatch(name, entry.value)
+                    if why:
+                        print(f'  WARNING: variable {name} is not traced: {why}')
+
+    # ── md_to_html's hooks ───────────────────────────────────────────────
+
+    def dapper(self, handle: str) -> str:
+        if self.evidence is None:
+            self.no_evidence.append(handle)
+            return ''
+        obj = self.evidence.objects.get(handle)
+        if not isinstance(obj, dict):
+            self.unknown.append(handle)
+            return ''
+        if self.review:
+            self.chips.append(handle)
+            kind = str(obj.get('kind', ''))
+            return (f'<span class="dapper-ref-wrap"> <a class="dapper-chip" href="#" '
+                    f'data-handle="{_attr(handle)}" data-kind="{_attr(kind)}" '
+                    f'title="{_attr(handle)}">{_html.escape(kind)}</a></span>')
+        if self.mode == 'references':
+            if handle not in self.refs:
+                self.refs.append(handle)
+            return f'\x01DREF{self.refs.index(handle)}\x01'
+        return ''
+
+    def var_attrs(self, name, fmt, display, provenance, is_defined, variation_info) -> list[str]:
+        if not self.review:
+            return []
+        attrs = []
+        if name.startswith('op:'):
+            state = self._derivation(name, fmt, display, variation_info)
+        elif not is_defined:
+            return []
+        elif name in self.traced:
+            state = 'traced'
+            handle = self.traced[name]
+            if handle not in self.var_handles:
+                self.var_handles.append(handle)
+            attrs.append(f'data-handle="{_attr(handle)}"')
+        elif self._external(name):
+            # read from a file listed under external_data: no claim, but not typed
+            state = 'described'
+            attrs.append('data-source="external_data"')
+        elif _has_provenance(provenance):
+            state = 'described'
+        else:
+            state = 'asserted'
+        self.states[state] += 1
+        return [f'data-state="{state}"'] + attrs
+
+    # ── computed numbers ─────────────────────────────────────────────────
+
+    def _external(self, name: str) -> bool:
+        """A variable read from an `external_data` file (not in the manifest's variables)."""
+        return name not in self.manifest.variables and name in self.processor.external_vars
+
+    def _state_of(self, name: str) -> str:
+        if name in self.traced:
+            return 'traced'
+        if self._external(name):
+            return 'described'
+        entry = self.manifest.variables.get(name)
+        return 'described' if entry is not None and _has_provenance(entry.provenance) else 'asserted'
+
+    def _leaf(self, name: str) -> Optional[dict]:
+        if name not in self.manifest.variables and not self._external(name):
+            return None
+        value = self.processor.get_value(name)
+        if isinstance(value, str):
+            # As the evaluator reads a text value.
+            try:
+                value = float(value) if '.' in value else int(value)
+            except ValueError:
+                return None
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        leaf = {'k': 'var', 'name': name, 'value': value, 'state': self._state_of(name)}
+        if self._external(name):
+            leaf['source'] = 'external_data'
+        if name in self.traced:
+            leaf['handle'] = self.traced[name]
+        return leaf
+
+    def _derivation(self, key: str, fmt, display: str, variation_info) -> str:
+        from .evidence import NotTraceable, as_dapper, leaves, op_tree
+
+        d = self.derivations.get(key)
+        if d is None:
+            expr = key[3:].strip()
+            d = {'expr': expr}
+            tree = None
+            if variation_info:
+                d['why'] = 'it depends on a variation'
+            else:
+                try:
+                    tree = op_tree(expr, self._leaf)
+                except NotTraceable as e:
+                    d['why'] = str(e)
+            if tree is not None:
+                d['tree'] = tree
+                named, why = as_dapper(tree)
+                d.update({'dapper': named} if named else {'dapper_why': why})
+                names = [x['name'] for x in leaves(tree) if x['k'] == 'var']
+            else:
+                names = sorted(set(re.findall(r'[A-Za-z_][A-Za-z0-9_]*', expr)))
+            d['state'] = 'derived' if all(n in self.traced for n in names) else 'derived-open'
+            self.derivations[key] = d
+        tree = d.get('tree')
+        if tree is not None:
+            # The tree computes in its own order (100 * (a / b) as 100 * a / b);
+            # within float rounding it is the evaluator's number, which it shows.
+            try:
+                value = self.processor.evaluate_expression(d['expr'])
+            except Exception:
+                value = None
+            if (isinstance(value, (int, float)) and not isinstance(value, bool)
+                    and isinstance(tree['value'], (int, float))
+                    and math.isclose(tree['value'], value, rel_tol=1e-9)):
+                tree['value'] = value
+        # The tree is shown only when it gives the number the builder printed.
+        if tree is not None and self.processor.format_value(tree['value'], fmt) != display:
+            print(f'  WARNING: {{{{{key}}}}}: its operand tree gives '
+                  f'{self.processor.format_value(tree["value"], fmt)!r}, the page prints {display!r}; '
+                  'its operands are not shown')
+            for k in ('tree', 'dapper', 'dapper_why'):
+                d.pop(k, None)
+            d['why'] = 'its operand tree does not give the printed number'
+        return d['state']
+
+    # ── doors on traced tables and figures ───────────────────────────────
+
+    def _file_handle(self, path: Optional[Path]) -> Optional[str]:
+        from .evidence import sha256_file
+
+        if path is None or self.evidence is None or not path.is_file():
+            return None
+        sha = sha256_file(path)
+        return self.evidence.files_by_sha256.get(sha) if sha else None
+
+    def mark_tables(self, md: str, tables: dict, src_dir: Path) -> str:
+        """Expand each `{{tab:id}}` whose file is traced, with a mark in its
+        first header cell that add_doors turns into the door."""
+        if not self.review:
+            return md
+
+        def sub(m: re.Match) -> str:
+            entry = tables.get(m.group(1))
+            if entry is None or not entry.source:
+                return m.group(0)
+            path = Path(entry.source)
+            path = path if path.is_absolute() else src_dir / path
+            handle = self._file_handle(path)
+            expanded = expand_table_tokens(m.group(0), tables, src_dir) if handle else m.group(0)
+            if expanded == m.group(0):
+                return m.group(0)
+            mark = f'\x05D{len(self._pending_tables)}\x05'
+            self._pending_tables.append(handle)
+            first, sep, rest = expanded.partition('\n')
+            lead = re.match(r'[ \t]*\|?[ \t]*', first).end()   # the mark opens the cell's text
+            return first[:lead] + mark + first[lead:] + sep + rest
+
+        return _TAB_TOKEN_RE.sub(sub, md)
+
+    def add_doors(self, html: str, figure_sources: dict[str, Path]) -> str:
+        if not self.review:
+            return html
+
+        def door(what: str, handle: str) -> str:
+            self.doors.append((what, handle))
+            label = 'Table' if what == 'table' else 'Figure'
+            return (f'<button type="button" class="trace-btn" data-file="{_attr(handle)}" '
+                    f'data-what="{what}">{label}: where it came from</button>')
+
+        def table(m: re.Match) -> str:
+            handle = self._pending_tables[int(m.group(1))]
+            return (door('table', handle) + f'\n<table class="md-table" data-file="{_attr(handle)}">'
+                    '\n<thead><tr>\n<th>')
+
+        def figure(m: re.Match) -> str:
+            src = _html.unescape(m.group(1) or m.group(2) or '')
+            source = figure_sources.get(src[len('figures/'):]) if src.startswith('figures/') else None
+            handle = self._file_handle(source)
+            return m.group(0) + door('figure', handle) if handle else m.group(0)
+
+        html = _TABLE_MARK_RE.sub(table, html)
+        html = re.sub('\x05D\\d+\x05', '', html)   # a mark that did not open a table
+        return _FIGURE_RE.sub(figure, html)
+
+    # ── what the page carries ────────────────────────────────────────────
+
+    def side_html(self, toc_html: str) -> str:
+        """The block under Contents: the Numbers legend, the summary lines
+        and the View switch."""
+        objects = self.evidence.objects
+        rows = ''.join(
+            f'<li><button type="button" data-focus="{k}" aria-pressed="false">'
+            f'<span class="ev-dot {k}"></span><span class="n">{self.states[k]}</span>{label}</button></li>'
+            for k, label in _STATE_LABELS if self.states[k]
+        )
+        n_fig = sum(1 for what, _ in self.doors if what == 'figure')
+        n_tab = sum(1 for what, _ in self.doors if what == 'table')
+        note = f'{_plural(n_fig, "figure", "figures")} and {_plural(n_tab, "table", "tables")} traced'
+        cited = set(self.var_handles) | {h for h in self.chips if objects[h].get('kind') == 'claim'}
+        accounts = []
+        for h in [*self.var_handles, *self.chips]:
+            obj = objects.get(h, {})
+            acc = h if obj.get('kind') == 'account' else obj.get('account') if obj.get('kind') == 'claim' else None
+            if (acc and acc not in accounts and isinstance(objects.get(acc), dict)
+                    and objects[acc].get('kind') == 'account'):
+                accounts.append(acc)
+        claims = []
+        for acc in accounts:
+            claims += [c for c in objects[acc].get('claims') or [] if c not in claims]
+        if claims:
+            uncited = [c for c in claims if c not in cited]
+            note += (f'<br>{_plural(len(claims), "claim", "claims")}, '
+                     + (f'{len(uncited)} not cited here' if uncited else 'all cited here'))
+        checked = ' checked' if self.mode == 'references' else ''
+        side = (
+            '<div class="ev-side"><div class="review-only">'
+            + (f'<h3>Numbers</h3><ul class="ev-legend">{rows}</ul>' if rows else '')
+            + f'<p class="ev-side-note">{note}</p></div>'
+            '<h3>View</h3><div class="seg" role="group" aria-label="View">'
+            '<button type="button" data-view="review" aria-pressed="true">Review</button>'
+            '<button type="button" data-view="publication" aria-pressed="false">Publication</button></div>'
+            f'<label class="ev-side-opt"><input type="checkbox" id="dapper-in-refs"{checked}> '
+            'List DAPPER citations in the references</label></div>'
+        )
+        if toc_html.endswith('</nav>'):
+            return toc_html[:-len('</nav>')] + side + '</nav>'
+        return f'<nav class="toc">{side}</nav>'
+
+    def payload(self, author: str, year: str) -> dict:
+        from .evidence import embedded_objects, leaves, reference_entry
+
+        roots = [*self.var_handles, *self.chips, *(h for _, h in self.doors)]
+        for d in self.derivations.values():
+            if 'tree' in d:
+                roots += [x['handle'] for x in leaves(d['tree']) if x.get('handle')]
+        objects = embedded_objects(self.evidence.objects, roots)
+        return {
+            'author': author,
+            'year': year,
+            'mode': self.mode,
+            'objects': objects,
+            'derivations': self.derivations,
+            'references': {h: reference_entry(h, objects[h]) for h in self.chips},
+        }
+
+    def number_references(self, html: str, n_bib: int, author: str, year: str) -> tuple[str, str]:
+        """(html with each \\dapper{} numbered after the BibTeX entries, the list items)."""
+        from .evidence import reference_entry
+
+        # Inside an attribute (an image's alt text) the number is plain text.
+        html = re.sub(r'alt="[^"]*"', lambda m: re.sub(
+            '\x01DREF(\\d+)\x01', lambda k: f' [{n_bib + int(k.group(1)) + 1}]', m.group(0)), html)
+        items = []
+        for i, handle in enumerate(self.refs):
+            n = n_bib + i + 1
+            e = reference_entry(handle, self.evidence.objects[handle])
+            html = html.replace(
+                f'\x01DREF{i}\x01',
+                f' [<a class="cite" href="#ref-dapper-{n}" title="{_attr(handle)}">{n}</a>]')
+            body = f'<span class="bib-author">{_html.escape(author)}</span>. ' if author else ''
+            body += (f'<span class="bib-title">{_html.escape(e["title"])}</span> '
+                     f'DAPPER {_html.escape(e["kind"])}, <code>{_html.escape(e["id"])}</code>')
+            body += f' ({_html.escape(year)}).' if year else '.'
+            items.append(f'<li class="dapper-ref" id="ref-dapper-{n}" value="{n}">'
+                         f'<span class="bib-number">[{n}]</span><span class="bib-body">{body}</span></li>')
+        return html, '\n'.join(items)
+
+    def report(self) -> None:
+        if self.no_evidence:
+            print(f'  WARNING: {len(self.no_evidence)} \\dapper{{}} citation(s) dropped: '
+                  'the manifest names no `evidence:` file')
+        for handle in dict.fromkeys(self.unknown):
+            print(f'  WARNING: \\dapper{{{handle}}} dropped: not in the evidence file')
+        if self.mode == 'references' and not self.review and self.refs:
+            print(f'  {len(self.refs)} DAPPER citation(s) listed in the references')
+
+
 def _render_header_html(manifest: Manifest, title: str) -> str:
     return ('<header class="paper-header">\n'
             f'        <div id="top" class="paper-title">{title}</div>\n'
@@ -286,6 +652,9 @@ def _render_section_html(body: str, title: Optional[str] = None) -> str:
     return f'<section class="paper-section">{body}</section>'
 
 
+_DAPPER_IN_HEADING_RE = re.compile(
+    r'<span class="dapper-ref-wrap">.*?</span>'
+    r'|\s*\[<a class="cite" href="#ref-dapper-\d+"[^>]*>\d+</a>\]', re.S)
 _HEADING_RE = __import__('re').compile(
     r'<h([1-4])\s+id="([^"]+)">(.*?)</h\1>',
     __import__('re').DOTALL,
@@ -301,6 +670,10 @@ def _extract_toc(sections_html: str) -> list[dict]:
         raw_title = m.group(3)
         # Strip HTML tags for TOC display (keeps math readable as plain text)
         import re as _re
+        if 'dapper-ref-wrap' in raw_title or '#ref-dapper-' in raw_title:
+            # \dapper{} in a heading: its chip, or its number in a
+            # publication's references, is no part of the Contents entry
+            raw_title = _DAPPER_IN_HEADING_RE.sub('', raw_title)
         clean = _re.sub(r'<[^>]+>', '', raw_title).strip()
         toc.append({'level': level, 'slug': slug, 'title': clean})
     return toc
@@ -1084,8 +1457,14 @@ INDEX_TEMPLATE = """<!doctype html>
 
 
 def build_html(root_dir: Path, version: str, open_browser: bool = False,
-               verbose: bool = False) -> bool:
-    """Emit out/<version>/html/index.html from src/<version>/ sources."""
+               verbose: bool = False, publication: bool = False) -> bool:
+    """Emit out/<version>/html/index.html from src/<version>/ sources.
+
+    With an `evidence:` file in the manifest the page carries the review
+    layer. `publication` builds the page as a publication output instead, in
+    out/<version>/html-publication/: no review layer, and \\dapper{}
+    citations dropped or listed in the references (`dapper_citations:`).
+    """
     src_dir = root_dir / 'src' / version
     manifest_path = src_dir / 'manifest.yaml'
     docs_dir = src_dir / 'docs'
@@ -1106,6 +1485,20 @@ def build_html(root_dir: Path, version: str, open_browser: bool = False,
     processor.default_formats.update(manifest.get_variable_formats())
     processor.load_external_data(src_dir, manifest.external_data)
     resolve = _build_resolve_variable(processor, manifest)
+    from .evidence import EvidenceError, citation_mode, manifest_evidence
+    try:
+        evidence = manifest_evidence(manifest)
+        hooks = EvidenceHooks(manifest, processor, evidence, review=not publication,
+                              mode=citation_mode(manifest))
+    except EvidenceError as e:
+        print(f'  Error: {e}')
+        return False
+    if evidence is not None:
+        print(f'  Evidence: {manifest.evidence} '
+              f'({"publication: no review layer" if publication else "review layer"})')
+    html_dir = root_dir / 'out' / version / ('html-publication' if publication else 'html')
+    figure_sources = {dest.name: src for src, dest in _compute_figures_copy_plan(
+        src_dir, html_dir, manifest.imported_figure_files())}
     bib_entries = load_bib(root_dir, version)
     citations = CitationCollector(bib_entries)
     if verbose:
@@ -1177,9 +1570,12 @@ def build_html(root_dir: Path, version: str, open_browser: bool = False,
         md_text = doc_path.read_text(encoding='utf-8')
         # Expand {{tab:id}} on the raw markdown so md_to_html sees a native
         # pipe table (as the LaTeX and Word paths do).
+        md_text = hooks.mark_tables(md_text, manifest.tables, src_dir)
         md_text = expand_table_tokens(md_text, manifest.tables, src_dir)
         md_text = _upgrade_figure_path(md_text)
-        body = md_to_html(md_text, resolve, resolve_citation=citations.resolve, resolve_ref=resolve_ref)
+        body = md_to_html(md_text, resolve, resolve_citation=citations.resolve, resolve_ref=resolve_ref,
+                          hooks=hooks)
+        body = hooks.add_doors(body, figure_sources)
         section_htmls.append(_render_section_html(body))
         if verbose:
             print(f'    Rendered: {section_ref}')
@@ -1192,19 +1588,35 @@ def build_html(root_dir: Path, version: str, open_browser: bool = False,
         print('  Skipping title/abstract block (manifest.metadata.render: false)')
     elif manifest.metadata.abstract:
         abs_body = md_to_html(manifest.metadata.abstract, resolve,
-                              resolve_citation=citations.resolve)
+                              resolve_citation=citations.resolve, hooks=hooks)
         abstract_html = f'<aside class="abstract"><h2>Abstract</h2>{abs_body}</aside>'
 
     # Notice (restrictive legend, CUI banner, ...) set apart ahead of the first section
     notice_html = ''
     if manifest.metadata.notice:
-        notice_html = f'<div class="notice">{md_to_html(manifest.metadata.notice, resolve)}</div>'
+        notice_html = f'<div class="notice">{md_to_html(manifest.metadata.notice, resolve, hooks=hooks)}</div>'
 
     # Bibliography section — appended after all cited sections so numbering
     # reflects first-appearance order (matches natbib unsrt convention).
     references_html = citations.render_bibliography_html()
+    author = ', '.join(a.name for a in manifest.metadata.authors if a.name)
+    year = _citation_year(manifest) if evidence is not None else ''
+    if hooks.refs:
+        # \dapper{} citations of a publication build, numbered after the
+        # BibTeX entries (the abstract and notice render after the sections).
+        n_bib = len(citations.order)
+        parts = [abstract_html, notice_html, *section_htmls]
+        joined, items = hooks.number_references('\x02'.join(parts), n_bib, author, year)
+        abstract_html, notice_html, *section_htmls = joined.split('\x02')
+        if references_html:
+            references_html = references_html[:-len('</ol></section>')] + '\n' + items + '</ol></section>'
+        else:
+            references_html = ('<section class="paper-section" id="references">'
+                               '<h1 id="references">References</h1>'
+                               f'<ol class="references">{items}</ol></section>')
     if references_html:
         section_htmls.append(references_html)
+    hooks.report()
 
     # The page <title> keeps metadata.title either way; only the visible
     # header goes when the document renders its own front matter.
@@ -1214,6 +1626,8 @@ def build_html(root_dir: Path, version: str, open_browser: bool = False,
     sections_joined = '\n'.join(section_htmls)
     toc = _extract_toc(sections_joined)
     toc_html = _render_toc_html(toc)
+    if hooks.review:
+        toc_html = hooks.side_html(toc_html)
 
     html = INDEX_TEMPLATE.replace("{title}", title) \
                           .replace("{header_html}", header_html) \
@@ -1224,8 +1638,21 @@ def build_html(root_dir: Path, version: str, open_browser: bool = False,
                           .replace("{katex_macros_json}", json.dumps(katex_macros)) \
                           .replace("{default_variations_json}", json.dumps(processor.default_variations))
 
+    if hooks.review:
+        # The review layer joins the builder's own style and script; the
+        # objects it shows ride along as one JSON block ahead of the script.
+        from .evidence import review_assets, script_json
+        css, js = review_assets()
+        html = html.replace('</style>\n</head>', css + '</style>\n</head>', 1)
+        html = html.replace('<body>\n', '<body data-mode="review">\n', 1)
+        i = html.rfind('\n  <script>\n')
+        data = script_json(hooks.payload(author, year))
+        html = (html[:i] + '\n  <script type="application/json" id="dapper-data">\n'
+                + data + '\n  </script>' + html[i:])
+        j = html.rfind('  </script>\n</body>')
+        html = html[:j] + js + html[j:]
+
     # Write output
-    html_dir = root_dir / 'out' / version / 'html'
     html_dir.mkdir(parents=True, exist_ok=True)
     index_path = html_dir / 'index.html'
     index_path.write_text(html, encoding='utf-8')

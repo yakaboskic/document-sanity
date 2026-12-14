@@ -203,10 +203,27 @@ class WordBuilder:
         md, code = mask_code(md)
         return unmask_code(self.processor.replace_variables(md, where), code)
 
+    def _drop_dapper(self, md: str, where: str) -> str:
+        r"""Drop \dapper{} citations (and the space before each): Word is a
+        publication output. `dapper_citations: references` is not supported
+        here (citations are numbered as they are rendered), so it drops too."""
+        from .evidence import drop_dapper
+
+        md, found = drop_dapper(md)
+        if found:
+            if not self.manifest.evidence:
+                print(f"    WARNING: {where}: {len(found)} \\dapper{{}} citation(s) dropped: "
+                      "the manifest names no `evidence:` file")
+            elif self.manifest.dapper_citations == "references":
+                print(f"    WARNING: {where}: dapper_citations: references is not supported "
+                      f"in Word; {len(found)} \\dapper{{}} citation(s) dropped")
+        return md
+
     def _add_abstract(self, doc: TemplateDocument) -> None:
         abs_text = self.manifest.metadata.abstract
         if not abs_text:
             return
+        abs_text = self._drop_dapper(abs_text, "manifest.yaml:abstract")
         body = self._replace_variables(abs_text.strip(), "manifest.yaml:abstract")
         c = doc.content
         c.label("Abstract")
@@ -222,6 +239,7 @@ class WordBuilder:
         notice = self.manifest.metadata.notice
         if not notice:
             return
+        notice = self._drop_dapper(notice, "manifest.yaml:notice")
         text = self._replace_variables(notice.strip(), "manifest.yaml:notice")
         render_notice(text, doc.content)
 
@@ -262,6 +280,7 @@ class WordBuilder:
             content, code = mask_code(content)
             content = expand_table_tokens(content, self.manifest.tables, self.src_dir)
             content = unmask_code(content, code)
+            content = self._drop_dapper(content, section_ref)
             content = self._replace_variables(content, str(src_path))
             render_markdown(
                 content,
