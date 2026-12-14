@@ -26,6 +26,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import math
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -40,10 +41,26 @@ CITATION_MODES = ("drop", "references")
 DAPPER_TOKEN_RE = re.compile(r'\\dapper\{([^{}]*)\}')
 # The token with the whitespace before it, for an inline span of HTML.
 DAPPER_INLINE_RE = re.compile(r'\s*\\dapper\{([^{}]*)\}')
-# The token with the whitespace before it in a whole document: at most one
-# line break, and none when the token opens a line (a blank line before it
-# is a paragraph break, which must stay).
-_DAPPER_DROP_RE = re.compile(r'(?:(?<=\S)[ \t]*\n?[ \t]*|^[ \t]*)\\dapper\{([^{}]*)\}', re.M)
+# Dropping tokens from a whole document never joins two lines. Mid-line, a
+# token goes with the spaces before it (`mid`). Tokens that open a line go
+# with the spaces after them, and the line keeps its indent and its break
+# (`line`); a line of nothing but tokens goes whole (`eol` matched), so no
+# blank line (a paragraph break) is left in its place.
+_DAPPER_DROP_RE = re.compile(
+    r'(?P<line>^(?P<indent>[ \t]*)(?:\\dapper\{[^{}]*\}[ \t]*)+(?P<eol>\n|\Z)?)'
+    r'|(?<=\S)[ \t]*\\dapper\{(?P<mid>[^{}]*)\}', re.M)
+
+
+def _dropper(found: list[str], keep=lambda m: False):
+    def drop(m: re.Match) -> str:
+        if keep(m):
+            return m.group(0)
+        if m.group('line') is not None:
+            found.extend(h.strip() for h in DAPPER_TOKEN_RE.findall(m.group('line')))
+            return '' if m.group('eol') is not None else m.group('indent')
+        found.append(m.group('mid').strip())
+        return ''
+    return drop
 
 # How the reference list names each kind of object.
 KIND_NAME = {
@@ -68,8 +85,8 @@ class Evidence:
         """(claim handle, the claim's score called `name`) for a score name."""
         handle = self.variables.get(name)
         claim = self.objects.get(handle) if handle else None
-        if not isinstance(claim, dict):
-            return handle, None
+        if not isinstance(claim, dict) or claim.get("kind") != "claim":
+            return handle, None             # only a claim's scores are checked at load
         for score in claim.get("scores") or []:
             if isinstance(score, dict) and score.get("name") == name:
                 return handle, score
@@ -120,7 +137,103 @@ def load_evidence(path: Path) -> Evidence:
         if not isinstance(value, dict):
             raise EvidenceError(f"the evidence file {path}: `{key}` is not an object")
         parts[key] = value
+    where = _shape_error(parts) or _non_finite(data, "")
+    if where:
+        raise EvidenceError(f"the evidence file {path}: {where}")
     return Evidence(path=Path(path), dapper=data.get("dapper"), **parts)
+
+
+# What the builder reads from an object, by kind: field -> its shape. "text"
+# is a string; "texts" a list of strings; "records" a list of objects, and
+# ("record", {...}) one object, each with the fields given checked in turn.
+# Other fields, and these when absent, are not checked.
+_COMMON = {"kind": "text", "id": "text", "name": "text", "label": "text",
+           "statement": "text", "proposition": "text"}
+_SHAPES = {
+    "claim": {"account": "text", "derived_from": "texts",
+              "scores": ("records", {"name": "text", "located": ("records", {"file": "text"})})},
+    "file": {"sha256": "text", "generated_by": ("record", {"run": "text"}),
+             "used_by": ("records", {"run": "text"})},
+    "run": {"run": "text", "pipeline": "text", "inputs": ("records", {"file": "text"}),
+            "outputs": ("records", {"file": "text"})},
+    "pipeline": {"definition": "text"},
+    "account": {"claims": "texts"},
+}
+_TYPE_NAME = {dict: "an object", list: "a list", str: "text", bool: "true or false",
+              int: "a number", float: "a number", type(None): "null"}
+
+
+def _shape_error(parts: dict) -> Optional[str]:
+    """Where the evidence file's shape differs from what the builder reads, or None."""
+    for key in ("variables", "files_by_sha256"):
+        for name, value in parts[key].items():
+            if not isinstance(value, str):
+                return f'{key}["{name}"] is {_TYPE_NAME.get(type(value), type(value).__name__)}, expected a handle (text)'
+    for handle, obj in parts["objects"].items():
+        where = f'objects["{handle}"]'
+        if not isinstance(obj, dict):
+            return f"{where} is {_TYPE_NAME.get(type(obj), type(obj).__name__)}, expected an object"
+        kind = obj.get("kind")
+        fields = dict(_COMMON, **(_SHAPES.get(kind, {}) if isinstance(kind, str) else {}))
+        err = _check_fields(obj, fields, where)
+        if err:
+            return err
+    return None
+
+
+def _check_fields(obj: dict, fields: dict, where: str) -> Optional[str]:
+    for name, shape in fields.items():
+        if name not in obj:
+            continue
+        err = _check(obj[name], shape, f"{where}.{name}")
+        if err:
+            return err
+    return None
+
+
+def _check(value: Any, shape, where: str) -> Optional[str]:
+    def got(v: Any) -> str:
+        return _TYPE_NAME.get(type(v), type(v).__name__)
+
+    if shape == "text":
+        return None if isinstance(value, str) else f"{where} is {got(value)}, expected text"
+    if shape == "texts":
+        if not isinstance(value, list):
+            return f"{where} is {got(value)}, expected a list of text"
+        bad = next((i for i, v in enumerate(value) if not isinstance(v, str)), None)
+        return None if bad is None else f"{where}[{bad}] is {got(value[bad])}, expected text"
+    kind, fields = shape
+    if kind == "record":
+        if not isinstance(value, dict):
+            return f"{where} is {got(value)}, expected an object"
+        return _check_fields(value, fields, where)
+    if not isinstance(value, list):
+        return f"{where} is {got(value)}, expected a list of objects"
+    for i, item in enumerate(value):
+        if not isinstance(item, dict):
+            return f"{where}[{i}] is {got(item)}, expected an object"
+        err = _check_fields(item, fields, f"{where}[{i}]")
+        if err:
+            return err
+    return None
+
+
+def _non_finite(value: Any, where: str) -> Optional[str]:
+    """Where a NaN or an infinity sits (Python's json reads them; a browser's
+    JSON.parse does not, and the page's review layer would not start)."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return f"{where or 'the top level'} is {value!r}, which is not a number JSON allows"
+    if isinstance(value, dict):
+        for k, v in value.items():
+            err = _non_finite(v, f'{where}["{k}"]' if where else str(k))
+            if err:
+                return err
+    elif isinstance(value, list):
+        for i, v in enumerate(value):
+            err = _non_finite(v, f"{where}[{i}]")
+            if err:
+                return err
+    return None
 
 
 def manifest_evidence(manifest) -> Optional[Evidence]:
@@ -190,12 +303,7 @@ def drop_dapper(text: str) -> tuple[str, list[str]]:
         return text, []
     masked, code = mask_code(text)
     found: list[str] = []
-
-    def drop(m: re.Match) -> str:
-        found.append(m.group(1).strip())
-        return ""
-
-    return unmask_code(_DAPPER_DROP_RE.sub(drop, masked), code), found
+    return unmask_code(_DAPPER_DROP_RE.sub(_dropper(found), masked), code), found
 
 
 # What a PDF build defines `\dapper` as when a token still reaches LaTeX
@@ -204,15 +312,10 @@ def drop_dapper(text: str) -> tuple[str, list[str]]:
 DAPPER_LATEX_DEF = r'\providecommand{\dapper}[1]{\ifhmode\unskip\fi}'
 # `\dapper` as a LaTeX control word.
 DAPPER_LATEX_RE = re.compile(r'\\dapper(?![A-Za-z@])')
-# The token with the spaces before it on its line, and the line break before
-# it when it opens a line.
-_DAPPER_TEX_DROP_RE = re.compile(r'(?P<pre>[ \t]*(?:\n[ \t]*)?)\\dapper\{(?P<handle>[^{}]*)\}')
 # LaTeX that is printed as written: verbatim environments and \verb.
 _TEX_VERBATIM_RE = re.compile(
     r'\\begin\{(verbatim\*?|Verbatim|lstlisting|minted)\}.*?\\end\{\1\}'
     r'|\\verb\*?([^A-Za-z\s*]).*?\2', re.S)
-# A `%` that starts a comment.
-_TEX_COMMENT_RE = re.compile(r'(?<!\\)%')
 
 
 def dapper_in_latex(text: str) -> bool:
@@ -221,34 +324,17 @@ def dapper_in_latex(text: str) -> bool:
 
 
 def drop_dapper_tex(text: str) -> tuple[str, list[str]]:
-    """`drop_dapper` for LaTeX source (a `.tex` section or table).
-
-    The spaces before a token go with it. A token that opens a line takes the
-    line break before it too (so no space is left), unless the line before is
-    blank (a paragraph break) or ends in a comment (which already ate the
-    break). Verbatim environments and `\\verb` are left as written."""
+    """`drop_dapper` for LaTeX source (a `.tex` section or table): the same
+    rule, with verbatim environments and `\\verb` left as written."""
     if "\\dapper{" not in text:
         return text, []
     found: list[str] = []
+    spans = [v.span() for v in _TEX_VERBATIM_RE.finditer(text)]
 
-    def drop(m: re.Match) -> str:
-        found.append(m.group('handle').strip())
-        pre = m.group('pre')
-        if '\n' not in pre:
-            return ''
-        before = m.string[:m.start()]
-        last = before[before.rfind('\n') + 1:]
-        if not last.strip() or _TEX_COMMENT_RE.search(last):
-            return '\n'
-        return ''
+    def in_verbatim(m: re.Match) -> bool:
+        return any(a <= m.start() < b for a, b in spans)
 
-    out, pos = [], 0
-    for v in _TEX_VERBATIM_RE.finditer(text):
-        out.append(_DAPPER_TEX_DROP_RE.sub(drop, text[pos:v.start()]))
-        out.append(v.group(0))
-        pos = v.end()
-    out.append(_DAPPER_TEX_DROP_RE.sub(drop, text[pos:]))
-    return ''.join(out), found
+    return _DAPPER_DROP_RE.sub(_dropper(found, in_verbatim), text), found
 
 
 def reference_entry(handle: str, obj: dict) -> dict:
@@ -313,7 +399,7 @@ def embedded_objects(objects: dict[str, dict], roots) -> dict[str, dict]:
 def script_json(data: Any) -> str:
     """JSON for a <script type="application/json"> block: sorted keys, and no
     `<` (so no `</script>` or `<!--`) inside it."""
-    return json.dumps(data, indent=1, sort_keys=True).replace("<", "\\u003c")
+    return json.dumps(data, indent=1, sort_keys=True, allow_nan=False).replace("<", "\\u003c")
 
 
 # ── {{op: …}} as an operand tree ─────────────────────────────────────────────
@@ -343,7 +429,14 @@ def op_tree(expr: str, leaf) -> dict:
         _value(t)
     except ArithmeticError as e:            # a / 0: the builder prints `error`
         raise NotTraceable(f"it can't be computed ({e})") from None
+    if any(isinstance(x["value"], float) and not math.isfinite(x["value"]) for x in _nodes(t)):
+        # .inf or .nan in a variable, or an overflow: JSON has no such number
+        raise NotTraceable("it is not a finite number")
     return t
+
+
+def _nodes(t: dict) -> list[dict]:
+    return [t] + ([x for a in t["args"] for x in _nodes(a)] if t["k"] == "op" else [])
 
 
 def _is_op(t: dict, op: str) -> bool:

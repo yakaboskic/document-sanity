@@ -580,7 +580,10 @@ def md_to_html(md_content: str,
             # displayed title.
             label_ids = re.findall(r'<a id="([^"]+)"></a>', raw_title)
             clean_title = re.sub(r'<a id="[^"]+"></a>', '', raw_title).strip()
-            slug = label_ids[0] if label_ids else slugify(clean_title)
+            # A \dapper{} citation is no part of the heading's id.
+            slug_title = (re.sub(r'\s*\\dapper\{[^{}]*\}', '', clean_title)
+                          if '\\dapper{' in clean_title else clean_title)
+            slug = label_ids[0] if label_ids else slugify(slug_title)
             title_inline = _convert_inline(clean_title, resolve_variable, resolve_citation=resolve_citation, resolve_ref=resolve_ref, hooks=hooks)
             extra_anchors = ''.join(
                 f'<a id="{lid}"></a>' for lid in label_ids[1:]

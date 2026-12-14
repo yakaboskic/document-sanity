@@ -8,7 +8,9 @@
       const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
       const short = (s, n) => (s.length > n ? s.slice(0, n) + "…" : s);
       const plural = (n, one, many) => (n === 1 ? "1 " + one : n + " " + many);
-      const fmtBytes = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + " MB" : n >= 1e3 ? (n / 1e3).toFixed(1) + " kB" : n + " bytes");
+      // Text helpers: they return text, and every caller escapes it with esc().
+      const fmtBytes = (n) => (typeof n !== "number" || !isFinite(n) || n < 0 ? ""
+        : n >= 1e6 ? (n / 1e6).toFixed(1) + " MB" : n >= 1e3 ? (n / 1e3).toFixed(1) + " kB" : n + " bytes");
       const num = (v) => (typeof v === "number" ? v.toLocaleString("en-US", { maximumFractionDigits: 4 }) : String(v));
       const cell = (selector) => {
         const m = /^cell=(\d+),(\d+)$/.exec(String(selector || "").trim());
@@ -201,7 +203,7 @@
         if (!f) return `<li><span class="name">${esc(h)}</span></li>`;
         const loc = (f.locations || []).map((l) => `<code>${esc(l)}</code>`).join(" ");
         const tag = f.committed ? '<span class="ev-tag git">in the repo</span>' : '<span class="ev-tag nogit">pointer only</span>';
-        const meta = [f.size !== undefined ? fmtBytes(f.size) : "", f.sha256 ? `sha256 <code>${esc(f.sha256.slice(0, 12))}…</code>` : ""].filter(Boolean).join(" · ");
+        const meta = [esc(fmtBytes(f.size)), f.sha256 ? `sha256 <code>${esc(String(f.sha256).slice(0, 12))}…</code>` : ""].filter(Boolean).join(" · ");
         const origin = !f.generated_by && f.used_by ? '<div class="meta">No recorded run produced this file.</div>' : "";
         return `<li><span class="name">${esc(f.name || h)}</span>${tag}` + (meta ? `<div class="meta">${meta}</div>` : "") +
           (loc ? `<div class="meta">${loc}</div>` : "") + origin + "</li>";
@@ -266,7 +268,7 @@
           s += `<line x1="${pos[a].x}" y1="${pos[a].y + NH / 2}" x2="${pos[b].x}" y2="${pos[b].y - NH / 2 - 2}" stroke="#64748b" stroke-width="${on ? 1.6 : 1}" opacity="${on ? 1 : 0.25}" marker-end="url(#ev-arrow)"/>`;
         });
         g.nodes.forEach((n) => {
-          const [bg, st] = fill[n.kind] || fill.step, on = keep.has(n.id), p0 = pos[n.id];
+          const [bg, st] = Object.prototype.hasOwnProperty.call(fill, n.kind) ? fill[n.kind] : fill.step, on = keep.has(n.id), p0 = pos[n.id];
           const hot = focus && n.id === focus.node;
           s += `<g opacity="${on ? 1 : 0.3}"><title>${esc(n.run || n.type || n.label)}</title><rect x="${p0.x - NW / 2}" y="${p0.y - NH / 2}" width="${NW}" height="${NH}" rx="${n.kind === "step" ? 13 : 4}" fill="${bg}" stroke="${st}" stroke-width="${hot ? 2.2 : 1}"/>` +
             `<text x="${p0.x}" y="${p0.y + 3.5}" text-anchor="middle" fill="#0f172a">${esc(short(String(n.label), 14))}</text></g>`;
@@ -438,14 +440,15 @@
 
       // ---- numbers: computed, typed by hand, with a provenance note -----------
       function operand(t) {
-        if (t.k === "const") return `<li><span class="num">${num(t.value)}</span><span class="ev-tag nogit">constant</span></li>`;
+        if (t.k === "const") return `<li><span class="num">${esc(num(t.value))}</span><span class="ev-tag nogit">constant</span></li>`;
         if (t.k === "var") {
           const tag = t.handle ? '<span class="ev-tag git">traced</span>'
+            : t.source === "external_data" ? '<span class="ev-tag nogit">from a data file</span>'
             : t.state === "described" ? '<span class="ev-tag nogit">with a provenance note</span>'
             : '<span class="ev-tag hand">typed by hand</span>';
-          return `<li>${t.handle ? link(t.handle, t.name, ` data-score="${esc(t.name)}"`) : esc(t.name)}<span class="num">${num(t.value)}</span>${tag}</li>`;
+          return `<li>${t.handle ? link(t.handle, t.name, ` data-score="${esc(t.name)}"`) : esc(t.name)}<span class="num">${esc(num(t.value))}</span>${tag}</li>`;
         }
-        return `<li>${P.OPNAME[t.op]}<span class="num">= ${num(t.value)}</span><span class="rule">${P.OPRULE[t.op]}</span><ul>${t.args.map(operand).join("")}</ul></li>`;
+        return `<li>${esc(P.OPNAME[t.op] || t.op)}<span class="num">= ${esc(num(t.value))}</span><span class="rule">${esc(P.OPRULE[t.op] || "")}</span><ul>${t.args.map(operand).join("")}</ul></li>`;
       }
       function showDerived(el) {
         const key = el.dataset.var, fmt = el.dataset.fmt || "", shown = el.textContent;
@@ -464,7 +467,7 @@
             '<p class="ev-note">Computed when the page is built. It has no claim of its own; it is as well traced as its least traced operand.</p>' +
             '<div class="ev-h"><span>Computation</span></div><div class="prov-graph">' +
             `<div class="prov-node inputs"><span class="prov-label">operands, in order</span><ol class="ev-operands">${t.k === "op" ? t.args.map(operand).join("") : operand(t)}</ol></div>` + arrow +
-            (t.k === "op" ? `<div class="prov-node command"><span class="prov-label">operation</span>${P.OPNAME[t.op]}: ${P.OPRULE[t.op]}</div>` + arrow : "") +
+            (t.k === "op" ? `<div class="prov-node command"><span class="prov-label">operation</span>${esc(P.OPNAME[t.op] || t.op)}: ${esc(P.OPRULE[t.op] || "")}</div>` + arrow : "") +
             `<div class="prov-node output"><span class="prov-label">result${fmt ? " · shown as " + esc(fmt) : ""}</span><span class="prov-output-value">${esc(shown)}</span></div></div>` +
             dataSection(files, null);
         } else {
@@ -482,6 +485,12 @@
         body.innerHTML = head("Number", el.dataset.var) + `<div><span class="ev-value">${esc(el.textContent)}</span></div>` +
           '<span class="ev-state asserted">○ Typed by hand</span><p class="ev-note">No claim, file or run is recorded for this number.</p>' +
           declared(el);
+        locate(null);
+      }
+      function showExternal(el) {
+        body.innerHTML = head("Number", el.dataset.var) + `<div><span class="ev-value">${esc(el.textContent)}</span></div>` +
+          '<span class="ev-state described">◎ Read from a data file</span>' +
+          '<p class="ev-note">Read from a data file listed under external_data; no claim is recorded for it.</p>';
         locate(null);
       }
       function showDescribed(el) {
@@ -502,6 +511,7 @@
         titleEl.textContent = "Evidence";
         if (current.el && current.type === "derived") return showDerived(current.el);
         if (current.el && current.type === "described") return showDescribed(current.el);
+        if (current.el && current.type === "external") return showExternal(current.el);
         if (current.el && current.type === "loose") return showLoose(current.el);
         const o = obj(current.handle);
         const kind = o ? o.kind : null;
@@ -548,6 +558,7 @@
         else if (btn) openPanel(btn, { handle: btn.dataset.file, what: btn.dataset.what });
         else if (v.dataset.handle) openPanel(v, { handle: v.dataset.handle, score: v.dataset.var, el: v });
         else if (v.dataset.state === "derived" || v.dataset.state === "derived-open") openPanel(v, { type: "derived", el: v });
+        else if (v.dataset.source === "external_data") openPanel(v, { type: "external", el: v });
         else if (v.dataset.state === "described" && v.dataset.provenance) openPanel(v, { type: "described", el: v });
         else openPanel(v, { type: "loose", el: v });
       }, true);

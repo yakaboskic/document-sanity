@@ -26,6 +26,7 @@ from __future__ import annotations
 import dataclasses
 import html as _html
 import json
+import math
 import re
 import shutil
 from pathlib import Path
@@ -321,6 +322,10 @@ class EvidenceHooks:
             if handle not in self.var_handles:
                 self.var_handles.append(handle)
             attrs.append(f'data-handle="{_attr(handle)}"')
+        elif self._external(name):
+            # read from a file listed under external_data: no claim, but not typed
+            state = 'described'
+            attrs.append('data-source="external_data"')
         elif _has_provenance(provenance):
             state = 'described'
         else:
@@ -330,14 +335,20 @@ class EvidenceHooks:
 
     # ── computed numbers ─────────────────────────────────────────────────
 
+    def _external(self, name: str) -> bool:
+        """A variable read from an `external_data` file (not in the manifest's variables)."""
+        return name not in self.manifest.variables and name in self.processor.external_vars
+
     def _state_of(self, name: str) -> str:
         if name in self.traced:
             return 'traced'
+        if self._external(name):
+            return 'described'
         entry = self.manifest.variables.get(name)
         return 'described' if entry is not None and _has_provenance(entry.provenance) else 'asserted'
 
     def _leaf(self, name: str) -> Optional[dict]:
-        if name not in self.manifest.variables:
+        if name not in self.manifest.variables and not self._external(name):
             return None
         value = self.processor.get_value(name)
         if isinstance(value, str):
@@ -349,6 +360,8 @@ class EvidenceHooks:
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return None
         leaf = {'k': 'var', 'name': name, 'value': value, 'state': self._state_of(name)}
+        if self._external(name):
+            leaf['source'] = 'external_data'
         if name in self.traced:
             leaf['handle'] = self.traced[name]
         return leaf
@@ -378,6 +391,17 @@ class EvidenceHooks:
             d['state'] = 'derived' if all(n in self.traced for n in names) else 'derived-open'
             self.derivations[key] = d
         tree = d.get('tree')
+        if tree is not None:
+            # The tree computes in its own order (100 * (a / b) as 100 * a / b);
+            # within float rounding it is the evaluator's number, which it shows.
+            try:
+                value = self.processor.evaluate_expression(d['expr'])
+            except Exception:
+                value = None
+            if (isinstance(value, (int, float)) and not isinstance(value, bool)
+                    and isinstance(tree['value'], (int, float))
+                    and math.isclose(tree['value'], value, rel_tol=1e-9)):
+                tree['value'] = value
         # The tree is shown only when it gives the number the builder printed.
         if tree is not None and self.processor.format_value(tree['value'], fmt) != display:
             print(f'  WARNING: {{{{{key}}}}}: its operand tree gives '
@@ -466,7 +490,8 @@ class EvidenceHooks:
         for h in [*self.var_handles, *self.chips]:
             obj = objects.get(h, {})
             acc = h if obj.get('kind') == 'account' else obj.get('account') if obj.get('kind') == 'claim' else None
-            if acc and acc not in accounts and isinstance(objects.get(acc), dict):
+            if (acc and acc not in accounts and isinstance(objects.get(acc), dict)
+                    and objects[acc].get('kind') == 'account'):
                 accounts.append(acc)
         claims = []
         for acc in accounts:
@@ -627,6 +652,9 @@ def _render_section_html(body: str, title: Optional[str] = None) -> str:
     return f'<section class="paper-section">{body}</section>'
 
 
+_DAPPER_IN_HEADING_RE = re.compile(
+    r'<span class="dapper-ref-wrap">.*?</span>'
+    r'|\s*\[<a class="cite" href="#ref-dapper-\d+"[^>]*>\d+</a>\]', re.S)
 _HEADING_RE = __import__('re').compile(
     r'<h([1-4])\s+id="([^"]+)">(.*?)</h\1>',
     __import__('re').DOTALL,
@@ -642,6 +670,10 @@ def _extract_toc(sections_html: str) -> list[dict]:
         raw_title = m.group(3)
         # Strip HTML tags for TOC display (keeps math readable as plain text)
         import re as _re
+        if 'dapper-ref-wrap' in raw_title or '#ref-dapper-' in raw_title:
+            # \dapper{} in a heading: its chip, or its number in a
+            # publication's references, is no part of the Contents entry
+            raw_title = _DAPPER_IN_HEADING_RE.sub('', raw_title)
         clean = _re.sub(r'<[^>]+>', '', raw_title).strip()
         toc.append({'level': level, 'slug': slug, 'title': clean})
     return toc

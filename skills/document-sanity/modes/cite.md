@@ -37,7 +37,9 @@ in it: a claim, file, run, pipeline or account. It is not a BibTeX key.
 
 - HTML: a chip that opens the object in the Evidence panel.
 - Publication outputs (PDF, Word, `html --publication`): dropped, with the
-  space before it. `dapper_citations: references` lists them after the
+  space before it. A token that opens a line keeps that line break (so it
+  never merges into a heading or list item above), so write it on the line
+  of the words it cites, not at the start of the next. `dapper_citations: references` lists them after the
   BibTeX entries in `html --publication`; PDF and Word drop them with a warning.
   The PDF drops them in `.tex` sections, `.tex` tables and the title too, and defines `\dapper`
   to print nothing for any that still reach LaTeX. A listed entry carries the

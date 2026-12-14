@@ -28,6 +28,7 @@ from document_sanity.evidence import (
     load_evidence,
     EvidenceError,
     op_tree,
+    script_json,
 )
 from document_sanity.html_builder import EvidenceHooks, build_html
 from document_sanity.manifest import Manifest
@@ -178,8 +179,8 @@ per apple: {{op: 100 * (pears_total / apples_total) :.2f}}%. Twice the apples
 is {{op: 2 * apples_total :,}}. The cart holds {{crates}} crates,
 {{op: crates / 4 :.0f}} a side, in {{baskets}} baskets. Squared:
 {{op: apples_total ** 2}}.
-Apples outnumber pears
-\dapper{orchard/yields#claim-note}. One run \dapper{orchard/yields#run} of
+Apples outnumber pears \dapper{orchard/yields#claim-note}.
+One run \dapper{orchard/yields#run} of
 the tally \dapper{orchard/yields#pipe}; see the proposition \dapper{orchard/yields#prop-note}.
 
 {{tab:counts}}
@@ -290,8 +291,29 @@ def test_drop_dapper_keeps_paragraphs_and_code() -> None:
     text = "One \\dapper{a#b}.\n\n\\dapper{c} Two\nthree\n\\dapper{d}, `\\dapper{e}`\n"
     out, found = drop_dapper(text)
     assert found == ["a#b", "c", "d"]
-    assert out == "One.\n\n Two\nthree, `\\dapper{e}`\n"
+    # a token that opens a line keeps the line break before it (see below)
+    assert out == "One.\n\nTwo\nthree\n, `\\dapper{e}`\n"
     assert drop_dapper("no tokens") == ("no tokens", [])
+
+
+@pytest.mark.parametrize("drop", [drop_dapper, drop_dapper_tex])
+@pytest.mark.parametrize("text, out", [
+    # under a heading, a list item and a table row: the block above stays apart
+    ("## Results\n\\dapper{a#b} Apples rose.\n", "## Results\nApples rose.\n"),
+    ("- one\n\\dapper{a#b} Apples rose.\n", "- one\nApples rose.\n"),
+    ("| a | b |\n\\dapper{a#b} Apples rose.\n", "| a | b |\nApples rose.\n"),
+    # the indent stays (a list continuation)
+    ("- one\n  \\dapper{a#b} \\dapper{c} more\n", "- one\n  more\n"),
+    # a line of nothing but tokens goes whole: no blank line, no paragraph break
+    ("Text\n\\dapper{a#b}\nmore\n", "Text\nmore\n"),
+    ("Text\n  \\dapper{a#b} \\dapper{c}  \n", "Text\n"),
+    # mid-line: the token and the spaces before it
+    ("Apples \\dapper{a#b} \\dapper{c}.\nNext", "Apples.\nNext"),
+    # the cost of never joining lines: punctuation after a wrapped token stays on its line
+    ("pears\n\\dapper{a#b}. One", "pears\n. One"),
+])
+def test_a_dropped_token_never_joins_two_lines(drop, text, out) -> None:
+    assert drop(text)[0] == out
 
 
 # ── states on numbers ────────────────────────────────────────────────────────
@@ -448,7 +470,7 @@ def test_publication_lists_dapper_citations_after_bibtex(orchard: Path, write) -
     write({
         "src/paper/manifest.yaml": MANIFEST + "dapper_citations: references\n",
         "src/paper/references.bib": "@article{pome2020, title={Pomes}, author={Grove, A.}, year={2020}, journal={J}}\n",
-        "src/paper/docs/harvest.md": DOC.replace("Apples outnumber pears\n", "Apples outnumber pears \\cite{pome2020}\n"),
+        "src/paper/docs/harvest.md": DOC.replace("Apples outnumber pears \\dapper", "Apples outnumber pears \\cite{pome2020} \\dapper"),
     })
     html = page(orchard, publication=True)
     assert '[<a class="cite" href="#ref-pome2020" title="pome2020">1</a>]' in html
@@ -507,7 +529,7 @@ def test_drop_dapper_tex_leaves_no_space_and_keeps_verbatim() -> None:
             "\\verb|\\dapper{v}| \\begin{verbatim}\n\\dapper{w}\n\\end{verbatim}\n")
     out, found = drop_dapper_tex(text)
     assert found == ["a#b", "c", "d", "e", "f_g"]
-    assert out == ("One.\nTwo three\n\n Four % note\n five ``q'' ``r''\n"
+    assert out == ("One.\nTwo\n  three\n\nFour % note\nfive ``q'' ``r''\n"
                    "\\verb|\\dapper{v}| \\begin{verbatim}\n\\dapper{w}\n\\end{verbatim}\n")
     assert drop_dapper_tex("no tokens") == ("no tokens", [])
     assert not dapper_in_latex(out) and dapper_in_latex("x \\dapper{y}") and not dapper_in_latex("\\dapperish")
@@ -536,8 +558,8 @@ def test_latex_drops_dapper_in_tex_sections_and_tables(orchard: Path, write, cap
            "src/paper/tables/crates.tex": CART_TABLE})
     assert ManuscriptBuilder(root_dir=orchard, version="paper").build()
     tex = (orchard / "out/paper/latex/sections/cart.tex").read_text()
-    assert tex == ("\\section{Cart}\nCrates were counted.\nThe tally agrees.\n\n"
-                   " A paragraph opens with one.\n\\input{tables/crates.tex}\n")
+    assert tex == ("\\section{Cart}\nCrates were counted.\nThe tally\nagrees.\n\n"
+                   "A paragraph opens with one.\n\\input{tables/crates.tex}\n")
     assert "\\caption{Crates}" in (orchard / "out/paper/latex/tables/crates.tex").read_text()
     assert "\\dapper" not in (orchard / "out/paper/latex/main.tex").read_text()
     assert "WARNING" not in capsys.readouterr().out
@@ -870,7 +892,7 @@ function el(kind, dataset, text) {
 const attrs = (s) => Object.fromEntries([...s.matchAll(/([\w-]+)=(?:"([^"]*)"|'([^']*)')/g)].map((m) => [m[1], unesc(m[2] ?? m[3])]));
 const vars = [...html.matchAll(/<span (class="var[^>]*)>([^<]*)<\/span>/g)].map((m) => {
   const a = attrs(m[1]);
-  return el("var", { var: a["data-var"], fmt: a["data-fmt"], provenance: a["data-provenance"], state: a["data-state"], handle: a["data-handle"] }, unesc(m[2]));
+  return el("var", { var: a["data-var"], fmt: a["data-fmt"], provenance: a["data-provenance"], state: a["data-state"], handle: a["data-handle"], source: a["data-source"] }, unesc(m[2]));
 }).filter((v) => v.dataset.state);
 const chips = [...html.matchAll(/<a class="dapper-chip" ([^>]*)>/g)].map((m) => { const a = attrs(m[1]); return el("chip", { handle: a["data-handle"], kind: a["data-kind"] }, a["data-kind"]); });
 const doors = [...html.matchAll(/<button type="button" class="trace-btn" ([^>]*)>/g)].map((m) => { const a = attrs(m[1]); return el("door", { file: a["data-file"], what: a["data-what"] }); });
@@ -977,3 +999,236 @@ def test_page_script_draws_every_panel(orchard: Path, tmp_path: Path) -> None:
     assert out["formula"] == "100 × 1,200 ÷ (1,200 + 300)"
     # the page's own reference entry: the year only when the build has one
     assert [r.split("<code>dapper:Claim.t</code>")[1] for r in out["refs"]] == [" (2031).", "."]
+
+
+
+# ── pre-release review: hostile, wrong-typed and non-finite evidence ────────
+
+def _evil(field: str) -> str:
+    return f'<img src=x onerror=alert("{field}")><script>alert("{field}")</script>'
+
+
+def hostile_objects(objects: dict) -> dict:
+    """Every display field of every object made hostile, each with its own
+    marker. Handles that link objects stay, so every panel still opens; a
+    graph keeps its node ids and edges so the steps still draw."""
+    handles = set(objects)
+
+    def bad(v, key):
+        if isinstance(v, bool):
+            return v
+        if isinstance(v, (int, float)):
+            return _evil(key)
+        if isinstance(v, str):
+            return v if v in handles else v + _evil(key)
+        if isinstance(v, list):
+            return [bad(x, key) for x in v]
+        if isinstance(v, dict):
+            if key == "parameters":
+                return {k + _evil("param-key"): bad(x, "param-value") for k, x in v.items()}
+            if key == "graph":
+                return {"nodes": [{k: (x if k in ("id", "kind") else bad(x, "node-" + k)) for k, x in n.items()}
+                                  for n in v.get("nodes", [])], "edges": v.get("edges", [])}
+            return {k: (x if k == "kind" else bad(x, k)) for k, x in v.items()}
+        return v
+
+    out = {h: bad(o, "object") for h, o in objects.items()}
+    out[f"{A}#file-counts"]["description"] = "Counts" + _evil("description")
+    out["evil/" + _evil("handle")] = {"kind": "claim" + _evil("kind"), "id": "x" + _evil("id"),
+                                       "derived_from": [f"{A}#file-counts"]}
+    return out
+
+
+@needs_node
+def test_hostile_evidence_text_is_never_markup(orchard: Path, tmp_path: Path) -> None:
+    html = page(orchard)
+    data = payload(html)
+    data["objects"] = hostile_objects(data["objects"])
+    m = re.search(r'(<script type="application/json" id="dapper-data">\n)(.*?)(\n  </script>)', html, re.S)
+    bad_page = tmp_path / "hostile.html"
+    bad_page.write_text(html[:m.start(2)] + script_json(data) + html[m.end(2):])
+    panels = run_harness(bad_page, tmp_path, f"{A}#pipe", "out:plot")["panels"]
+    assert len(panels) > 30
+    for label, body in panels.items():
+        assert "<img" not in body and "<script" not in body, label
+    shown = "\n".join(panels.values())
+    # not vacuous: each of these reached a panel, escaped
+    for field in ("name", "statement", "proposition", "unit", "value", "interpretation", "label", "selector",
+                  "locations", "command", "workflow", "param-key", "param-value", "containers", "description",
+                  "handle", "kind", "node-label", "node-type", "node-run", "port", "text"):
+        assert f'&lt;img src=x onerror=alert(&quot;{field}&quot;)&gt;' in shown, field
+    # a size that is not a number is not shown at all
+    assert "alert(&quot;size&quot;)" not in shown
+
+
+def test_page_script_helpers_on_non_numbers() -> None:
+    js = (REPO / "src/document_sanity/review.js").read_text()
+    script = "globalThis.document = { getElementById: () => null };\n" + js + ("\nconst P = dapperReviewPure;\nconsole.log(JSON.stringify("
+                   "[P.fmtBytes('<img>'), P.fmtBytes(NaN), P.fmtBytes(2048), P.num(1234.5), P.num('<b>')]));")
+    if shutil.which("node") is None:
+        pytest.skip("no node")
+    done = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    # helpers return text; every caller escapes it
+    assert json.loads(done.stdout) == ["", "", "2.0 kB", "1,234.5", "<b>"]
+
+
+def evidence_with(change) -> str:
+    data = make_evidence()
+    change(data)
+    return json.dumps(data)      # Python writes NaN as is
+
+
+def _set(path, value):
+    def change(data):
+        node = data
+        for k in path[:-1]:
+            node = node[k]
+        node[path[-1]] = value
+    return change
+
+
+@pytest.mark.parametrize("change, message", [
+    (_set(["objects", f"{A}#file-counts", "generated_by"], f"{A}#run"),
+     f'objects["{A}#file-counts"].generated_by is text, expected an object'),
+    (_set(["objects", f"{A}#claim-apples", "scores"], {"name": "apples_total"}),
+     f'objects["{A}#claim-apples"].scores is an object, expected a list of objects'),
+    (_set(["objects", f"{A}#run", "id"], None),
+     f'objects["{A}#run"].id is null, expected text'),
+    (_set(["variables", "apples_total"], [f"{A}#claim-apples"]),
+     'variables["apples_total"] is a list, expected a handle (text)'),
+    (_set(["objects", f"{A}#claim-note", "account"], [A]),
+     f'objects["{A}#claim-note"].account is a list, expected text'),
+    (lambda d: d["objects"][f"{A}#claim-apples"]["scores"][0].update(value=float("nan")),
+     f'objects["{A}#claim-apples"]["scores"][0]["value"] is nan, which is not a number JSON allows'),
+    (lambda d: d["objects"][f"{A}#file-counts"].update(size=float("inf")),
+     f'objects["{A}#file-counts"]["size"] is inf, which is not a number JSON allows'),
+])
+def test_a_malformed_evidence_file_is_an_error_not_a_traceback(orchard: Path, change, message, capsys) -> None:
+    (orchard / "shared/evidence.json").write_text(evidence_with(change))
+    with pytest.raises(EvidenceError, match=re.escape(message)):
+        load_evidence(orchard / "shared/evidence.json")
+    for args in (["html"], ["html", "--publication"]):
+        assert main([*args, "--root", str(orchard), "-V", "paper"]) == 1
+        out = capsys.readouterr()
+        assert message in out.out + out.err and "Traceback" not in out.out + out.err
+    assert main(["check", "--root", str(orchard), "--no-pdf", "paper"]) == 1
+    out = capsys.readouterr()
+    assert message in out.out + out.err and "Traceback" not in out.out + out.err
+
+
+@pytest.mark.parametrize("change", [
+    # a variable naming a file that has a field called scores: not a claim's scores
+    lambda d: (d["variables"].update(apples_total=f"{A}#file-counts"), d["objects"][f"{A}#file-counts"].update(scores=7)),
+    # a claim whose account is a file that has a field called claims
+    lambda d: (d["objects"][f"{A}#claim-note"].update(account=f"{A}#file-counts"), d["objects"][f"{A}#file-counts"].update(claims=7)),
+])
+def test_fields_of_another_kind_are_not_read(orchard: Path, change, capsys) -> None:
+    (orchard / "shared/evidence.json").write_text(evidence_with(change))
+    for args in (["html"], ["html", "--publication"]):
+        assert main([*args, "--root", str(orchard), "-V", "paper"]) == 0
+    main(["check", "--root", str(orchard), "--no-pdf", "paper"])
+    assert "Traceback" not in capsys.readouterr().out
+
+
+def test_extra_fields_and_other_kinds_stay_allowed(orchard: Path) -> None:
+    data = make_evidence()
+    data["objects"][f"{A}#run"]["anything"] = {"nested": [1, None]}
+    data["objects"]["x/y#z"] = {"kind": "value-locator", "id": "dapper:X.1", "account": 3}
+    (orchard / "shared/evidence.json").write_text(json.dumps(data))
+    assert load_evidence(orchard / "shared/evidence.json").objects["x/y#z"]["account"] == 3
+
+
+def _strict(text: str):
+    def no(c):
+        raise ValueError(c)
+    return json.loads(text, parse_constant=no)
+
+
+def test_a_non_finite_variable_drops_its_tree(orchard: Path, write) -> None:
+    write({"src/paper/manifest.yaml": MANIFEST.replace("  baskets: 7\n", "  baskets: 7\n  huge: .inf\n  odd: .nan\n"),
+           "src/paper/docs/harvest.md": DOC + "\nBig: {{op: huge * 2}}, {{op: odd + 1}}, {{op: apples_total * 1e308 * 10}}.\n"})
+    html = page(orchard)
+    m = re.search(r'<script type="application/json" id="dapper-data">\n(.*?)\n  </script>', html, re.S)
+    derivations = _strict(m.group(1))["derivations"]      # what the browser's JSON.parse accepts
+    for key in ("op: huge * 2", "op: odd + 1", "op: apples_total * 1e308 * 10"):
+        assert "tree" not in derivations[key] and derivations[key]["why"] == "it is not a finite number", key
+
+
+def test_a_dropped_token_keeps_the_block_above_in_latex_and_word(orchard: Path, write) -> None:
+    from document_sanity.build import ManuscriptBuilder
+    from document_sanity.docx_builder import WordBuilder
+
+    write({"src/paper/docs/harvest.md": DOC + "\n## Results\n\\dapper{orchard/yields#run} Apples rose.\n\n"
+           "- picked\n\\dapper{orchard/yields#run} Pears fell.\n"})
+    assert ManuscriptBuilder(root_dir=orchard, version="paper").build()
+    tex = (orchard / "out/paper/latex/sections/harvest.tex").read_text()
+    assert re.search(r"\\subsection\*?\{Results\}\n", tex) and "Results Apples" not in tex
+    assert "Apples rose." in tex and "picked Pears" not in tex
+    (orchard / "templates").mkdir()
+    shutil.copy(REPO / "src/document_sanity/template/templates/article.docx", orchard / "templates/article.docx")
+    assert WordBuilder(root_dir=orchard, version="paper").build()
+    xml = zipfile.ZipFile(orchard / "out/paper/word/main.docx").read("word/document.xml").decode()
+    paras = ["".join(re.findall(r"<w:t[^>]*>([^<]*)</w:t>", p)) for p in re.findall(r"<w:p[ >].*?</w:p>", xml, re.S)]
+    assert "Results" in paras and "Apples rose." in paras
+
+
+@pytest.mark.parametrize("publication", [False, True])
+def test_a_heading_citation_is_not_in_its_id_or_the_contents(orchard: Path, write, publication) -> None:
+    write({"src/paper/manifest.yaml": MANIFEST + "dapper_citations: references\n",
+           "src/paper/docs/harvest.md": DOC + "\n## Yields \\dapper{orchard/yields#run}\n\nText.\n"})
+    html = page(orchard, publication=publication)
+    assert '<h2 id="yields">' in html and "dapperorchard" not in html
+    nav = html[html.index('<nav class="toc">'):html.index('</nav>')]
+    assert '<a href="#yields">Yields</a>' in nav
+    if publication:
+        assert '<h2 id="yields">Yields [<a class="cite" href="#ref-dapper-' in html
+    else:
+        assert '<h2 id="yields">Yields<span class="dapper-ref-wrap"> <a class="dapper-chip"' in html
+
+
+def test_a_heading_bibtex_citation_stays_in_the_contents(orchard: Path, write) -> None:
+    write({"src/paper/references.bib": "@article{pome2020, title={Pomes}, author={Grove, A.}, year={2020}, journal={J}}\n",
+           "src/paper/docs/harvest.md": DOC + "\n## Pomes \\cite{pome2020}\n\nText.\n"})
+    nav = page(orchard)
+    nav = nav[nav.index('<nav class="toc">'):nav.index('</nav>')]
+    assert ">Pomes [1]</a>" in nav
+
+
+def test_a_percentage_in_its_own_order_keeps_its_tree(orchard: Path, write) -> None:
+    write({"src/paper/manifest.yaml": MANIFEST.replace("  baskets: 7\n", "  baskets: 7\n  one: 1\n  three: 3\n"),
+           "src/paper/docs/harvest.md": DOC + "\nA third: {{op: 100 * (one / three)}}.\n"})
+    html = page(orchard)
+    d = payload(html)["derivations"]["op: 100 * (one / three)"]
+    assert d["tree"]["op"] == "pct" and "why" not in d
+    printed = next(s["text"] for s in spans(html) if s["data-var"] == "op: 100 * (one / three)")
+    assert str(d["tree"]["value"]) == printed      # the exact value is the printed one
+
+
+@needs_node
+def test_an_external_data_number_has_its_own_state(orchard: Path, write, tmp_path: Path) -> None:
+    write({"src/paper/manifest.yaml": MANIFEST + "external_data:\n  - source: data/plums.csv\n"
+                                                 "    name_columns: [name]\n    value_column: value\n",
+           "src/paper/data/plums.csv": "name,value\nplums_total,90\n",
+           "src/paper/docs/harvest.md": DOC + "\nPlums: {{plums_total}}, doubled {{op: plums_total * 2}}.\n"})
+    html = page(orchard)
+    plum = next(s for s in spans(html) if s["data-var"] == "plums_total")
+    assert plum["data-state"] == "described" and plum["data-source"] == "external_data"
+    leaf = payload(html)["derivations"]["op: plums_total * 2"]["tree"]["args"][0]
+    assert leaf["source"] == "external_data" and leaf["state"] == "described"
+    panels = run_harness(orchard / "out/paper/html/index.html", tmp_path, f"{A}#pipe", "out:plot")["panels"]
+    assert "Read from a data file listed under external_data; no claim is recorded for it." in panels["var plums_total"]
+    assert "Typed by hand" not in panels["var plums_total"]
+    assert "from a data file" in panels["var op: plums_total * 2"]
+
+
+@pytest.mark.parametrize("publication", [False, True])
+def test_hostile_evidence_text_is_escaped_by_the_builder(orchard: Path, write, publication) -> None:
+    data = make_evidence()
+    data["objects"] = hostile_objects(data["objects"])
+    write({"shared/evidence.json": json.dumps(data),
+           "src/paper/manifest.yaml": MANIFEST + "dapper_citations: references\n"})
+    html = page(orchard, publication=publication)
+    assert "<img src=x" not in html and "<script>alert" not in html
+    if publication:
+        assert "alert(&quot;proposition&quot;)" in html      # the reference list shows it, escaped
