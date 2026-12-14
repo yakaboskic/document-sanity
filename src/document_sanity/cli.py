@@ -519,6 +519,7 @@ def cmd_html(args: argparse.Namespace) -> int:
         version=version,
         open_browser=args.open,
         verbose=args.verbose,
+        publication=args.publication,
     )
     return 0 if ok else 1
 
@@ -873,6 +874,10 @@ def build_parser() -> argparse.ArgumentParser:
     html_p.add_argument('--version', '-V', help='Version to render (default: auto-detect latest)')
     html_p.add_argument('--root', '-r', default='.', help='Project root directory')
     html_p.add_argument('--open', action='store_true', help='Open the generated page in a browser')
+    html_p.add_argument('--publication', action='store_true',
+                        help='Build the page as a publication output, in out/<doc>/html-publication/: '
+                             'no evidence review layer; \\dapper{} citations dropped or listed in the '
+                             'references (manifest dapper_citations:)')
     html_p.add_argument('--verbose', '-v', action='store_true', help='Per-section output')
 
     # --- preview ---
@@ -1065,10 +1070,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     if handler is None:
         parser.print_help()
         return 1
+    from .evidence import EvidenceError
     from .imports import ImportsError
     try:
         return handler(args)
-    except ImportsError as e:
+    except (ImportsError, EvidenceError) as e:
         # A manifest's `imports:` can't be honoured. No command goes ahead
         # with a placeholder where an import was meant.
         print(f"\n  Error: {e}", file=sys.stderr)

@@ -105,6 +105,23 @@ class ManuscriptBuilder:
             default_variations=self.manifest.default_variations,
         )
 
+    def _drop_dapper(self, text: str, where: str, tex: bool = False) -> str:
+        r"""Drop \dapper{} citations (and the space before each): a PDF is a
+        publication output. `dapper_citations: references` is not supported
+        in LaTeX (BibTeX's style orders the list), so it drops them too.
+        `tex`: the text is LaTeX source, not Markdown."""
+        from .evidence import drop_dapper, drop_dapper_tex
+
+        text, found = (drop_dapper_tex if tex else drop_dapper)(text)
+        if found:
+            if not self.manifest.evidence:
+                print(f"    WARNING: {where}: {len(found)} \\dapper{{}} citation(s) dropped: "
+                      "the manifest names no `evidence:` file")
+            elif self.manifest.dapper_citations == 'references':
+                print(f"    WARNING: {where}: dapper_citations: references is not supported "
+                      f"in LaTeX; {len(found)} \\dapper{{}} citation(s) dropped")
+        return text
+
     def _resolve_template(self) -> str:
         """Load and resolve the LaTeX template."""
         template_name = self.manifest.get_template_name()
@@ -126,7 +143,9 @@ class ManuscriptBuilder:
         lines = []
 
         if meta.title:
-            lines.append(f'\\title{{{meta.title}}}')
+            # \title{} can't take a handle's `#`: drop the citations here
+            title = self._drop_dapper(meta.title, 'manifest.yaml:title', tex=True)
+            lines.append(f'\\title{{{title}}}')
 
         if meta.authors:
             author_parts = []
@@ -170,6 +189,7 @@ class ManuscriptBuilder:
         if not notice:
             return ''
         from .md2latex import md_to_latex
+        notice = self._drop_dapper(notice, 'manifest.yaml:notice')
         _, body = md_to_latex(notice.strip(), escape_text=False)
         body = self.processor.replace_variables(body.strip(), 'manifest.yaml:notice')
         return '\\begin{center}\n\\small\\itshape\n' + body + '\n\\end{center}'
@@ -183,7 +203,7 @@ class ManuscriptBuilder:
         if not self.manifest.metadata.abstract:
             return ''
 
-        abstract = self.manifest.metadata.abstract.strip()
+        abstract = self._drop_dapper(self.manifest.metadata.abstract, 'manifest.yaml:abstract').strip()
         # A file-sourced abstract (abstract: docs/abstract.md) is markdown, so
         # convert it to LaTeX the same way sections are (escape_text=False for
         # LaTeX pass-through) before variable substitution. An inline string is
@@ -273,6 +293,7 @@ class ManuscriptBuilder:
                 from .manifest import expand_table_tokens
                 md_text = src_path.read_text(encoding='utf-8')
                 md_text = expand_table_tokens(md_text, self.manifest.tables, self.src_dir)
+                md_text = self._drop_dapper(md_text, section_ref)
 
                 # Convert md -> tex (with escape_text=False for LaTeX pass-through)
                 from .md2latex import md_to_latex
@@ -288,7 +309,15 @@ class ManuscriptBuilder:
             elif src_path.suffix == '.tex':
                 if self.verbose:
                     print(f"    [tex] {section_ref} -> {rel_path}")
-                self.processor.process_file(src_path, out_path)
+                tex_text = src_path.read_text(encoding='utf-8')
+                if '\\dapper{' in tex_text:
+                    tex_text = self._drop_dapper(tex_text, section_ref, tex=True)
+                    out_path.parent.mkdir(parents=True, exist_ok=True)
+                    out_path.write_text(
+                        self.processor.replace_variables(tex_text, str(src_path)),
+                        encoding='utf-8')
+                else:
+                    self.processor.process_file(src_path, out_path)
 
             else:
                 print(f"    WARNING: Unknown section type: {section_ref}")
@@ -298,6 +327,29 @@ class ManuscriptBuilder:
 
         print(f"    Converted {len(section_tex_paths)} sections")
         return section_tex_paths
+
+    def _place_packages(self, main_tex: str, markers: tuple[str, ...],
+                        section_paths: list[str]) -> str:
+        r"""Fill the PACKAGES insertion point: empty, unless a \dapper token
+        still reaches LaTeX (main.tex or a written section), when it gets a
+        definition that prints nothing. A template without the marker gets
+        the definition just before \begin{document}."""
+        from .evidence import DAPPER_LATEX_DEF, dapper_in_latex
+
+        texts = [main_tex]
+        for rel in section_paths:
+            path = self.out_latex_dir / rel
+            if rel.endswith('.tex') and path.is_file():
+                texts.append(path.read_text(encoding='utf-8'))
+        needed = any(dapper_in_latex(t) for t in texts)
+
+        if needed and not any(m in main_tex for m in markers):
+            i = main_tex.find('\\begin{document}')
+            if i >= 0:
+                main_tex = main_tex[:i] + DAPPER_LATEX_DEF + '\n\n' + main_tex[i:]
+        for marker in markers:
+            main_tex = main_tex.replace(marker, DAPPER_LATEX_DEF if needed else '')
+        return main_tex
 
     def assemble_main(self, section_paths: list[str]) -> None:
         """Assemble the main.tex from template + metadata + sections.
@@ -362,8 +414,8 @@ class ManuscriptBuilder:
         # legacy %%LATEX_BUILDER:* markers — paper repos authored against the
         # old tool name keep building without a forced edit.
         main_tex = template
+        packages = ('%%DOCUMENT_SANITY:PACKAGES', '%%LATEX_BUILDER:PACKAGES')
         for markers, replacement in [
-            (('%%DOCUMENT_SANITY:PACKAGES', '%%LATEX_BUILDER:PACKAGES'), ''),
             (('%%DOCUMENT_SANITY:TITLE', '%%LATEX_BUILDER:TITLE'), title_block),
             (('%%DOCUMENT_SANITY:ABSTRACT', '%%LATEX_BUILDER:ABSTRACT'), abstract_block),
             (('%%DOCUMENT_SANITY:CONTENT', '%%LATEX_BUILDER:CONTENT'), content_block),
@@ -371,6 +423,7 @@ class ManuscriptBuilder:
         ]:
             for marker in markers:
                 main_tex = main_tex.replace(marker, replacement)
+        main_tex = self._place_packages(main_tex, packages, section_paths)
 
         # Process any remaining variables in main.tex
         main_tex = self.processor.replace_variables(main_tex, 'main.tex')
@@ -451,7 +504,13 @@ class ManuscriptBuilder:
         count = 0
         local = [f for f in tables_src.iterdir() if f.is_file()] if tables_src.exists() else []
         for f in [*local, *imported]:
-            shutil.copy2(f, tables_dest / f.name)
+            if f.suffix == '.tex' and b'\\dapper{' in f.read_bytes():
+                # A table's \caption{} can't take a handle's `#`: drop the
+                # citations rather than leave them to the \dapper definition.
+                text = self._drop_dapper(f.read_text(encoding='utf-8'), f'tables/{f.name}', tex=True)
+                (tables_dest / f.name).write_text(text, encoding='utf-8')
+            else:
+                shutil.copy2(f, tables_dest / f.name)
             count += 1
 
         print(f"    Copied {count} table files")

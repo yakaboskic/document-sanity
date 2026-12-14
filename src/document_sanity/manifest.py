@@ -381,9 +381,18 @@ class Manifest:
         self.external_data: list[ExternalDataEntry] = []
         self.default_variations: dict[str, Any] = {}
         self.import_sources: list[Path] = []    # manifests that `imports:` read
+        # `evidence:` — an evidence file (sanitism accounts export), relative
+        # to this manifest; read by evidence.py. `dapper_citations:` says what
+        # a publication output does with \dapper{} (drop | references).
+        self.evidence: Optional[str] = None
+        self.dapper_citations: str = 'drop'
 
         if manifest_path.exists():
             self._load()
+
+    @property
+    def evidence_path(self) -> Optional[Path]:
+        return (self.path.parent / self.evidence) if self.evidence else None
 
     def _load(self) -> None:
         """Load and parse the manifest.yaml."""
@@ -396,6 +405,9 @@ class Manifest:
         self._parse_figures()
         self._parse_tables()
         self._parse_external_data()
+        evidence = self.raw.get('evidence')
+        self.evidence = str(evidence) if evidence else None
+        self.dapper_citations = self.raw.get('dapper_citations') or 'drop'
         self._resolve_imports()
 
     def _resolve_imports(self) -> None:
@@ -656,6 +668,10 @@ class Manifest:
         # if they were defined here.
         if getattr(self, 'raw', None) and self.raw.get('imports'):
             data['imports'] = self.raw['imports']
+        if getattr(self, 'evidence', None):
+            data['evidence'] = self.evidence
+        if getattr(self, 'dapper_citations', 'drop') != 'drop':
+            data['dapper_citations'] = self.dapper_citations
 
         # Variables
         local_vars = {n: e for n, e in self.variables.items() if not e.origin}

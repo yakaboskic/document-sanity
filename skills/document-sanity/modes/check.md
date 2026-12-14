@@ -15,7 +15,7 @@ For each document it runs, and prints one line per step:
 |---|---|
 | `preview` | every ```latex block's preview is current (`preview --check`) |
 | `pdf` | the LaTeX build works and pdflatex compiles it with no `!` errors |
-| `refs` | every `{{VAR}}` is defined, every `\cite` key is in `references.bib`, every `\ref` has a `\label` |
+| `refs` | every `{{VAR}}` is defined, every `\cite` key is in `references.bib`, every `\ref` has a `\label`; with `evidence:`, the evidence file reads, every `\dapper{}` handle is in it, and a variable it names has the same value |
 | `html` | the viewer builds → `out/<doc>/html/index.html` |
 | `word` | the .docx builds and is laid out → `out/<doc>/word/main.docx` |
 

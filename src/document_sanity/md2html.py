@@ -101,7 +101,8 @@ def _restore(text: str, store: dict) -> str:
 
 
 def _render_variable_span(name: str, fmt: Optional[str],
-                          resolve_variable: Callable[[str, Optional[str]], tuple]) -> str:
+                          resolve_variable: Callable[[str, Optional[str]], tuple],
+                          hooks: Any = None) -> str:
     """Return the <span> HTML for a {{VAR}} token.
 
     resolve_variable(name, fmt) must return (display_text, provenance_dict_or_None,
@@ -125,6 +126,8 @@ def _render_variable_span(name: str, fmt: Optional[str],
     if variation_info:
         var_json = json.dumps(variation_info, ensure_ascii=True)
         attrs.append(f"data-variations='{_html.escape(var_json, quote=True)}'")
+    if hooks is not None:
+        attrs.extend(hooks.var_attrs(name, fmt, display, provenance, is_defined, variation_info))
 
     return f'<span {" ".join(attrs)}>{_escape(display)}</span>'
 
@@ -144,7 +147,8 @@ def _convert_inline(text: str,
                     resolve_variable: Callable[[str, Optional[str]], tuple],
                     escape_text: bool = True,
                     resolve_citation: Optional[Callable[[str], tuple]] = None,
-                    resolve_ref: Optional[Callable[[str], tuple]] = None) -> str:
+                    resolve_ref: Optional[Callable[[str], tuple]] = None,
+                    hooks: Any = None) -> str:
     """Convert a single line of markdown prose to HTML.
 
     Escapes LaTeX/HTML special characters, preserves math and citations,
@@ -197,7 +201,7 @@ def _convert_inline(text: str,
         key = f'\x00V{counter[0]}\x00'
         name = m.group(1).strip()
         fmt = m.group(2)
-        var_spans[key] = _render_variable_span(name, fmt, resolve_variable)
+        var_spans[key] = _render_variable_span(name, fmt, resolve_variable, hooks)
         counter[0] += 1
         return key
     text = _VAR_RE.sub(_var_repl, text)
@@ -226,6 +230,17 @@ def _convert_inline(text: str,
         counter[0] += 1
         return key
     text = re.sub(r'\\cite[a-z]*\{([^{}]+)\}', _cite, text)
+
+    # \dapper{handle}: a citation of an evidence-file object, not a BibTeX
+    # key. The hook's HTML takes the whitespace before the token along, so a
+    # dropped citation leaves no stray space.
+    if hooks is not None and '\\dapper{' in text:
+        def _dapper(m: re.Match) -> str:
+            key = f'\x00C{counter[0]}\x00'
+            store[key] = hooks.dapper(m.group(1).strip())
+            counter[0] += 1
+            return key
+        text = re.sub(r'\s*\\dapper\{([^{}]*)\}', _dapper, text)
 
     def _ref(m: re.Match) -> str:
         key = f'\x00R{counter[0]}\x00'
@@ -405,7 +420,8 @@ def _convert_inline(text: str,
 def _convert_table(block_lines: list[str],
                    resolve_variable: Callable[[str, Optional[str]], tuple],
                    resolve_citation: Optional[Callable[[str], tuple]] = None,
-                   resolve_ref: Optional[Callable[[str], tuple]] = None) -> str:
+                   resolve_ref: Optional[Callable[[str], tuple]] = None,
+                   hooks: Any = None) -> str:
     """Convert a markdown pipe-table to an HTML <table>."""
     if len(block_lines) < 2:
         return '\n'.join(block_lines)
@@ -424,13 +440,13 @@ def _convert_table(block_lines: list[str],
     out = ['<table class="md-table">']
     out.append('<thead><tr>')
     for h in header:
-        out.append(f'<th>{_convert_inline(h, resolve_variable, resolve_citation=resolve_citation, resolve_ref=resolve_ref)}</th>')
+        out.append(f'<th>{_convert_inline(h, resolve_variable, resolve_citation=resolve_citation, resolve_ref=resolve_ref, hooks=hooks)}</th>')
     out.append('</tr></thead>')
     out.append('<tbody>')
     for row in body_rows:
         out.append('<tr>')
         for c in row:
-            out.append(f'<td>{_convert_inline(c, resolve_variable, resolve_citation=resolve_citation, resolve_ref=resolve_ref)}</td>')
+            out.append(f'<td>{_convert_inline(c, resolve_variable, resolve_citation=resolve_citation, resolve_ref=resolve_ref, hooks=hooks)}</td>')
         out.append('</tr>')
     out.append('</tbody></table>')
     return '\n'.join(out)
@@ -457,7 +473,8 @@ def _drop_comment_lines(lines: list[str]) -> list[str]:
 def md_to_html(md_content: str,
                resolve_variable: Callable[[str, Optional[str]], tuple],
                resolve_citation: Optional[Callable[[str], tuple]] = None,
-               resolve_ref: Optional[Callable[[str], tuple]] = None) -> str:
+               resolve_ref: Optional[Callable[[str], tuple]] = None,
+               hooks: Any = None) -> str:
     """Convert a markdown doc to an HTML fragment (not a full document).
 
     Args:
@@ -470,6 +487,12 @@ def md_to_html(md_content: str,
         resolve_ref: Callback (key) -> (display_text, href_str). Used to turn
                      \\ref{tab:x} into "Table 3" linked to #tab:x when the
                      caller has a label-to-number map.
+        hooks: Optional object for the evidence file (html_builder's
+               EvidenceHooks). `hooks.dapper(handle)` gives the HTML for a
+               \\dapper{handle} token, which takes the whitespace before it
+               along; `hooks.var_attrs(name, fmt, display, provenance,
+               is_defined, variation_info)` gives extra attributes for a
+               variable's <span>. Without hooks \\dapper{} stays as written.
     """
     # Drop ```latex fences but preserve any \label{} inside them as <a id>
     # anchors so \ref{} links actually resolve to something in the HTML.
@@ -558,7 +581,7 @@ def md_to_html(md_content: str,
             label_ids = re.findall(r'<a id="([^"]+)"></a>', raw_title)
             clean_title = re.sub(r'<a id="[^"]+"></a>', '', raw_title).strip()
             slug = label_ids[0] if label_ids else slugify(clean_title)
-            title_inline = _convert_inline(clean_title, resolve_variable, resolve_citation=resolve_citation, resolve_ref=resolve_ref)
+            title_inline = _convert_inline(clean_title, resolve_variable, resolve_citation=resolve_citation, resolve_ref=resolve_ref, hooks=hooks)
             extra_anchors = ''.join(
                 f'<a id="{lid}"></a>' for lid in label_ids[1:]
             )
@@ -584,7 +607,7 @@ def md_to_html(md_content: str,
                 while i < n and lines[i].strip() and not _is_block_start(lines[i]):
                     item_lines.append(lines[i].strip())
                     i += 1
-                out.append(f'<li>{_convert_inline(" ".join(item_lines), resolve_variable, resolve_citation=resolve_citation, resolve_ref=resolve_ref)}</li>')
+                out.append(f'<li>{_convert_inline(" ".join(item_lines), resolve_variable, resolve_citation=resolve_citation, resolve_ref=resolve_ref, hooks=hooks)}</li>')
             out.append('</ul>')
             continue
 
@@ -597,7 +620,7 @@ def md_to_html(md_content: str,
                 while i < n and lines[i].strip() and not _is_block_start(lines[i]):
                     item_lines.append(lines[i].strip())
                     i += 1
-                out.append(f'<li>{_convert_inline(" ".join(item_lines), resolve_variable, resolve_citation=resolve_citation, resolve_ref=resolve_ref)}</li>')
+                out.append(f'<li>{_convert_inline(" ".join(item_lines), resolve_variable, resolve_citation=resolve_citation, resolve_ref=resolve_ref, hooks=hooks)}</li>')
             out.append('</ol>')
             continue
 
@@ -607,7 +630,7 @@ def md_to_html(md_content: str,
             while i < n and '|' in lines[i].strip():
                 block.append(lines[i])
                 i += 1
-            out.append(_convert_table(block, resolve_variable, resolve_citation, resolve_ref))
+            out.append(_convert_table(block, resolve_variable, resolve_citation, resolve_ref, hooks=hooks))
             continue
 
         # Blockquote
@@ -619,7 +642,7 @@ def md_to_html(md_content: str,
             out.append('<blockquote>'
                        + _convert_inline(' '.join(quote_lines), resolve_variable,
                                          resolve_citation=resolve_citation,
-                                         resolve_ref=resolve_ref)
+                                         resolve_ref=resolve_ref, hooks=hooks)
                        + '</blockquote>')
             continue
 
@@ -633,7 +656,7 @@ def md_to_html(md_content: str,
             # collapses single newlines within a paragraph) so prose reflows to
             # the page width instead of preserving the source line breaks, and so
             # emphasis spanning a wrap boundary still matches.
-            out.append(f'<p>{_convert_inline(" ".join(para_lines), resolve_variable, resolve_citation=resolve_citation, resolve_ref=resolve_ref)}</p>')
+            out.append(f'<p>{_convert_inline(" ".join(para_lines), resolve_variable, resolve_citation=resolve_citation, resolve_ref=resolve_ref, hooks=hooks)}</p>')
             continue
         i += 1
 
