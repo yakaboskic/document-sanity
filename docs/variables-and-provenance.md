@@ -26,6 +26,10 @@ Supported format specs (Python-style, after the colon):
 | `:.N%` | percentage | `87.0%` |
 | `:fmt` | any Python `format()` spec | `"03d"` → `042` |
 
+The PDF build escapes the `%` of a value, and of prose, so LaTeX doesn't read
+it as a comment. In raw LaTeX (a ```latex block, a `.tex` file) a `%` you type
+yourself is still a comment; write `\%` there.
+
 Variable names are `[A-Za-z_][A-Za-z0-9_]*` — mixed case works (useful
 for computed identifiers like `N_HITS_FDR05_Indirect`).
 

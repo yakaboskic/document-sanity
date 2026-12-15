@@ -67,6 +67,35 @@ def parse_frontmatter(md: str) -> tuple[MarkdownMeta, str]:
     return meta, match.group(2)
 
 
+# A % that LaTeX would read as the start of a comment: one with no backslash, or
+# an even number of them (`\\%` is a line break, then a %).
+_BARE_PERCENT_RE = re.compile(r'(?<!\\)((?:\\\\)*)%')
+
+
+def escape_percent(text: str) -> str:
+    """`text` with every % a printed percent sign. A bare % makes LaTeX drop the
+    rest of the line from the PDF, with no error. {{tokens}} are left alone:
+    `{{X:.1%}}` is a format, and VariableProcessor escapes the value."""
+    return ''.join(
+        part if part.startswith('{{') else _BARE_PERCENT_RE.sub(r'\1\\%', part)
+        for part in re.split(r'(\{\{.+?\}\})', text))
+
+
+def escape_percent_in_tex(text: str) -> str:
+    """`escape_percent` for a title or abstract written as raw LaTeX in the
+    manifest. Two uses of % as a comment stay: a line that starts with it, and
+    one that ends a line right after `}` or `]` (no space before the next),
+    unless the `}` closes a token (`{{X:.1f}}%`)."""
+    def line(s: str) -> str:
+        if s.lstrip().startswith('%'):
+            return s
+        if re.search(r'[}\]]%\s*$', s) and not re.search(r'\}\}%\s*$', s):
+            cut = s.rindex('%')
+            return escape_percent(s[:cut]) + s[cut:]
+        return escape_percent(s)
+    return '\n'.join(line(s) for s in text.split('\n'))
+
+
 def _escape_latex(text: str) -> str:
     """Escape special LaTeX characters, but preserve template variables {{...}}."""
     # First, protect template variables
@@ -78,7 +107,7 @@ def _escape_latex(text: str) -> str:
             protected.append(part)
         else:
             # Escape LaTeX special chars
-            s = part
+            s = part.replace('\\%', '%')  # already escaped by the author
             s = s.replace('\\', '\\textbackslash{}')
             s = s.replace('&', '\\&')
             s = s.replace('%', '\\%')
@@ -263,7 +292,8 @@ def _convert_inline(text: str, escape: bool = True) -> str:
         for key, val in cmd_placeholders.items():
             text = text.replace(key, val)
 
-    return text
+    # Last, so it also reaches math and link targets. Comments never get here.
+    return escape_percent(text)
 
 
 def _convert_table(lines: list[str], escape: bool = True) -> str:
@@ -376,7 +406,8 @@ def md_to_latex(
             # Convert the comment in place and let the heading handler below
             # extract the label — don't strip it.
             if stripped.startswith('#'):
-                line = converted
+                line = _re.sub(r'\s*<!--(?!\s*\\label\{).*?-->', '', line)
+                line = _re.sub(r'<!--\s*(.*?)\s*-->', r'% \1', line)
                 lines[i] = line
                 stripped = line.strip()
             else:
@@ -499,11 +530,17 @@ def md_to_latex(
 
         # Regular paragraph
         para_lines = []
+        start = i
         while i < len(lines) and lines[i].strip() and not _is_block_start(lines[i]):
             para_lines.append(lines[i].strip())
             i += 1
         if para_lines:
             para_text = ' '.join(para_lines)
+            # A paragraph that opens with % is a LaTeX comment. A wrapped line
+            # can also start with one ("about 40\n% of them"), and that is text.
+            if para_text.startswith('%') and (start == 0 or not lines[start - 1].strip()):
+                output.append(para_text)
+                continue
             output.append(_convert_inline(para_text, escape=escape_text))
             continue
 

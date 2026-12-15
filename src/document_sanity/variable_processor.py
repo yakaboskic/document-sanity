@@ -21,6 +21,11 @@ from pathlib import Path
 from typing import Any, Optional, Callable
 from dataclasses import dataclass
 
+from .md2latex import escape_percent
+
+_VERBATIM_BEGIN_RE = re.compile(r'\\begin\{(?:verbatim\*?|Verbatim|lstlisting|minted)\}')
+_VERBATIM_END_RE = re.compile(r'\\end\{(?:verbatim\*?|Verbatim|lstlisting|minted)\}')
+
 
 @dataclass
 class UndefinedVariable:
@@ -246,7 +251,22 @@ class VariableProcessor:
 
         from .manifest import resolve_figure
 
+        # A value goes into LaTeX as text, so the % of `{{X:.1%}}` has to be
+        # escaped: bare, it makes LaTeX drop the rest of the line. A listing
+        # prints what it holds, so a value in one stays as it is.
+        verbatim = [False]
+
+        def as_text(value: str) -> str:
+            if self.target != "pdf" or verbatim[0]:
+                return value
+            return escape_percent(value)
+
         for line_num, line in enumerate(lines, start=1):
+            if _VERBATIM_BEGIN_RE.search(line):
+                verbatim[0] = True
+            elif _VERBATIM_END_RE.search(line):
+                verbatim[0] = False
+
             # Replace figures first (both {{fig:name}} and {{canva:N}} syntax)
             def _resolve_figure_tag(figure_id: str) -> str:
                 """Resolve a figure ID to an \\includegraphics command."""
@@ -292,7 +312,7 @@ class VariableProcessor:
                 expr = match.group(1)
                 format_spec = match.group(2)
                 value = self.evaluate_expression(expr)
-                return self.format_value(value, format_spec)
+                return as_text(self.format_value(value, format_spec))
 
             line = re.sub(op_pattern, replace_op, line)
 
@@ -305,7 +325,7 @@ class VariableProcessor:
                 value = self.get_value(var_name)
 
                 if value is not None and value != self.placeholder:
-                    return self.format_value(value, format_spec)
+                    return as_text(self.format_value(value, format_spec))
 
                 self.undefined_vars.append(UndefinedVariable(
                     name=var_name, format_spec=format_spec,
