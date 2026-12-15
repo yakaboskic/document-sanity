@@ -40,6 +40,11 @@ Tokens work in `docs/*.md`, in ```latex blocks, inside `$…$` math, and in the
 manifest's `abstract:` and `notice:`. A literal `{{` in prose is written
 `\{\{`.
 
+A `%` in prose or in a value (`{{RATE:.1%}}`) prints as a percent sign in every
+format; `\%` also works. Escape it yourself only in raw LaTeX, such as a ```latex
+block or a `.tex` file: there a bare `%` starts a comment and the rest of the
+line is missing from the PDF.
+
 ## Data tables
 
 A table produced by an analysis is a file, not a pasted grid:

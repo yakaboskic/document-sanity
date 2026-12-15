@@ -20,7 +20,7 @@ from typing import Optional
 
 from .manifest import Manifest
 from .variable_processor import VariableProcessor
-from .md2latex import convert_md_file, md_to_latex
+from .md2latex import convert_md_file, escape_percent_in_tex, md_to_latex
 
 
 # The LaTeX template a build falls back to when templates/<name>.tex is missing.
@@ -145,6 +145,7 @@ class ManuscriptBuilder:
         if meta.title:
             # \title{} can't take a handle's `#`: drop the citations here
             title = self._drop_dapper(meta.title, 'manifest.yaml:title', tex=True)
+            title = escape_percent_in_tex(title)
             lines.append(f'\\title{{{title}}}')
 
         if meta.authors:
@@ -211,6 +212,8 @@ class ManuscriptBuilder:
         if self.manifest.metadata.abstract_source:
             from .md2latex import md_to_latex
             _, abstract = md_to_latex(abstract, escape_text=False)
+        else:
+            abstract = escape_percent_in_tex(abstract)
         # Process variables in abstract
         abstract = self.processor.replace_variables(abstract, 'manifest.yaml:abstract')
 
